@@ -1,0 +1,26 @@
+# Pushing a tag such as v1.0.0 builds the program and puts it in a DRAFT release.
+# Nothing is public until someone presses "Publish release" on GitHub.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check that the tag matches the version in Cargo.toml
+        run: |
+          $version = (cargo metadata --format-version 1 --no-deps --locked | ConvertFrom-Json).packages.Where({ $_.name -eq 'vipet' }).version
+          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME does not match version $version" }
+      - run: cargo test --workspace --locked
+      - run: ./tools/package.ps1
+      - name: Create the draft release
+        run: |
+          $files = (Get-ChildItem dist -File).FullName
+          gh release create $env:GITHUB_REF_NAME @files --draft --verify-tag --title "ViPet $env:GITHUB_REF_NAME" --notes-file docs/release-notes.md
+          if ($LASTEXITCODE) { throw 'The release could not be created.' }

@@ -1,0 +1,9 @@
+[package]
+name = "artgen"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Developer tool: draws the ViPet lovebirds and exports their PNG frames"
+
+[dependencies]
+tiny-skia = "0.12.0"

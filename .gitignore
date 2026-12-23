@@ -1,0 +1,4 @@
+/target
+/dist
+/art-preview
+.claude/settings.local.json

@@ -1,0 +1,95 @@
+# A character is this file plus one folder of PNG frames per animation.
+# Frames are named 00.png, 01.png, ... and all face RIGHT; ViPet mirrors them.
+
+name = "Green Lovebird"
+author = "ViPet contributors"
+license = "CC0-1.0"
+
+# Height of a whole frame on screen, in pixels at 100% display scaling.
+display_height = 128
+# Where the feet touch the ground, in pixels from the top of the PNG.
+baseline = 240
+# Ground covered by one full walk cycle, in PNG pixels. Stops the feet from sliding.
+stride = 56
+
+# What it writes on the notes it leaves. Remove the list for a character without notes.
+notes = [
+    "pet me?",
+    "I live here now.",
+    "you've been typing for ages",
+    "this is my window",
+    "are you looking at me? good.",
+    "I saw a bug. I ate it.",
+    "drink some water!",
+    "sing with me?",
+    "best human. 10/10",
+    "psst... break time",
+]
+
+# Optional extras, found by their file names:
+#   props/feather.png                 drawn at the same scale as the frames
+#   sounds/<name>/00.wav, 01.wav, ...        16-bit WAV; ViPet picks one at random
+#     names: sing, happy, surprised, annoyed, held, chirp
+
+# fps:      drawing speed
+# sequence: optional frame order; repeat a number to hold that frame
+
+[animations.idle]
+fps = 5
+sequence = [0, 1, 2, 3, 0, 1, 2, 3, 4, 0, 1, 2, 3, 0, 5, 6, 6, 6, 6, 5, 0, 1, 2, 3, 4, 0, 4]
+
+[animations.walk]
+fps = 14
+
+# One full cycle is one hop.
+[animations.hop]
+fps = 10
+
+[animations.sleep]
+fps = 1.5
+
+[animations.fly]
+fps = 16
+
+# Flying off with the mouse pointer. The tip of the pointer is held at "grip",
+# in PNG pixels from the left and the top, so keep that spot still in every frame.
+[animations.carry]
+fps = 16
+grip = [206, 137]
+
+# Dropped or thrown.
+[animations.fall]
+fps = 14
+
+# Picked up with the mouse.
+[animations.held]
+fps = 8
+
+# Petted.
+[animations.happy]
+fps = 10
+
+# Clicked.
+[animations.surprised]
+fps = 8
+
+# Clicked too often.
+[animations.annoyed]
+fps = 10
+
+# The mouse pointer is close by, above the head.
+[animations.look_up]
+fps = 5
+sequence = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+
+# Cleaning its feathers.
+[animations.preen]
+fps = 6
+sequence = [0, 1, 2, 3, 2, 3, 2, 3, 1, 2, 3, 2, 3, 1, 0, 0]
+
+[animations.sing]
+fps = 8
+
+# One full cycle is one round with the ball.
+[animations.play]
+fps = 9

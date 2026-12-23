@@ -1,0 +1,1546 @@
+//! Decides what the pet does. Knows nothing about Windows, so it can be tested and ported.
+
+use crate::character::Character;
+use crate::scenery::{Area, Ledge};
+use crate::settings::Clingy;
+use std::collections::VecDeque;
+use std::f32::consts::PI;
+
+// Distances are in pixels at 100% display scaling, and are multiplied by the display scale.
+const FLY_SPEED: f32 = 330.0;
+const GRAVITY: f32 = 1800.0;
+const MAX_THROW_SPEED: f32 = 2200.0;
+const HOP_LENGTH: f32 = 30.0;
+const HOP_HEIGHT: f32 = 16.0;
+/// Space needed above a ledge, so that the pet's head stays on the screen.
+const HEADROOM: f32 = 90.0;
+/// Closest the pet's centre gets to the end of a ledge.
+const LEDGE_MARGIN: f32 = 24.0;
+const MIN_LEDGE_WIDTH: f32 = 120.0;
+/// A window that shifts further than this startles the pet, in screen pixels.
+const STARTLE_DISTANCE: f32 = 3.0;
+/// Seconds of falling before the pet remembers that it has wings.
+const FALL_BEFORE_FLYING: f32 = 0.35;
+/// Seconds between looks at the windows, while the pet depends on one.
+const LEDGE_CHECK: f64 = 0.15;
+const THROW_WINDOW: f64 = 0.1;
+
+/// The pet watches a pointer that is this close.
+const WATCH_DISTANCE: f32 = 320.0;
+/// How far the pointer must rub over the pet to count as petting. Passing over it is not enough.
+const PETTING_DISTANCE: f32 = 170.0;
+/// How quickly rubbing is forgotten, in pixels per second.
+const PETTING_FADE: f32 = 80.0;
+/// Clicks within this many seconds of each other add up.
+const POKE_MEMORY: f64 = 4.0;
+const POKES_UNTIL_ANNOYED: u32 = 3;
+/// Seconds after which a still pointer is no longer interesting, and after which the user seems away.
+const POINTER_IS_FRESH: f64 = 15.0;
+const USER_IS_AWAY: f64 = 90.0;
+/// The feet stay this far above the tip of the pointer.
+const RIDE_GAP: f32 = 6.0;
+/// A pointer that gets this far ahead shakes the pet off.
+const RIDE_SLIP: f32 = 90.0;
+/// A pointer that moves this far makes a pet that is flying to it change course.
+const CHASE_DISTANCE: f32 = 40.0;
+const MAX_CHASES: u32 = 3;
+/// Where a character without a `carry` animation holds a stolen pointer: this far above its feet.
+const HUG_HEIGHT: f32 = 44.0;
+/// The theft is over after this many seconds and turns.
+const STEAL_LEG: f32 = 1.3;
+const STEAL_LEGS: u32 = 2;
+/// How far the user must pull to get the pointer back, and how quickly pulling is forgotten.
+const STRUGGLE_DISTANCE: f32 = 110.0;
+const STRUGGLE_FADE: f32 = 60.0;
+const SECONDS_BETWEEN_THEFTS: f64 = 90.0;
+
+/// Small xorshift generator; the pet does not need a random-number crate.
+pub struct Rng(u64);
+
+impl Rng {
+    pub fn new(seed: u64) -> Self {
+        Self(seed | 1)
+    }
+
+    /// From 0.0 up to, but not including, 1.0.
+    fn unit(&mut self) -> f32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 40) as f32 / (1u64 << 24) as f32
+    }
+
+    fn range(&mut self, low: f32, high: f32) -> f32 {
+        low + (high - low) * self.unit()
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Activity {
+    Idle,
+    Walk,
+    /// Walking towards the pointer.
+    Follow,
+    Hop,
+    Sleep,
+    Preen,
+    Sing,
+    Play,
+    Happy,
+    Surprised,
+    Annoyed,
+    /// Presenting a note it wrote.
+    Note,
+    Fly,
+    Fall,
+    Held,
+    /// Flying around with the pointer.
+    Steal,
+    /// Sitting on the pointer.
+    Ride,
+}
+
+/// Something for the rest of the app to show or play.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Event {
+    /// The name of the sound, and a number from 0.0 to 1.0 to choose a variant with.
+    Sound(&'static str, f32),
+    Feather { x: f32, y: f32 },
+    /// The pet stands on the ground at `x`; the number chooses the text.
+    Note { x: f32, faces_left: bool, text: f32 },
+}
+
+
+struct Flight {
+    from: (f32, f32),
+    to: (f32, f32),
+    /// The window to land on, or `None` for the ground.
+    perch: Option<Ledge>,
+    /// Set when flying to the pointer: how often it has moved away so far.
+    chases: Option<u32>,
+    /// It means to take the pointer, not to sit on it.
+    steals: bool,
+    arc: f32,
+}
+
+/// What the pet can see around it. `ledges` is called only when the pet needs it.
+pub struct World<'a> {
+    pub area: Area,
+    pub character: &'a Character,
+    /// The mouse pointer, in screen pixels.
+    pub pointer: (f32, f32),
+    /// A mouse button is down.
+    pub pointer_busy: bool,
+    pub ledges: &'a dyn Fn() -> Vec<Ledge>,
+}
+
+impl World<'_> {
+    fn scale(&self) -> f32 {
+        self.character.display_scale
+    }
+
+    /// Ledges on this monitor that are wide enough and have room for the pet.
+    fn usable_ledges(&self) -> Vec<Ledge> {
+        let (area, s) = (self.area, self.scale());
+        (self.ledges)()
+            .into_iter()
+            .map(|l| Ledge { left: l.left.max(area.left), right: l.right.min(area.right), ..l })
+            .filter(|l| l.right - l.left >= MIN_LEDGE_WIDTH * s)
+            .filter(|l| l.y >= area.top + HEADROOM * s && l.y <= area.ground - 30.0 * s)
+            .collect()
+    }
+
+    /// How far left and right the pet's centre may go while standing.
+    fn walkway(&self, perch: Option<Ledge>) -> (f32, f32) {
+        let (left, right, margin) = match perch {
+            Some(l) => (l.left, l.right, LEDGE_MARGIN * self.scale()),
+            // Half a frame keeps the whole bird on the screen.
+            None => (self.area.left, self.area.right, self.character.width as f32 / 2.0),
+        };
+        (left + margin, (right - margin).max(left + margin))
+    }
+
+    /// Where the feet go when the pet sits on the pointer, if there is room for it.
+    fn pointer_seat(&self) -> Option<(f32, f32)> {
+        self.room_at(self.pointer.0, self.pointer.1 - RIDE_GAP * self.scale())
+    }
+
+    /// Where the pet holds a stolen pointer, relative to its feet.
+    fn grip(&self, faces_left: bool) -> (f32, f32) {
+        let (x, y) = self.character.grip.unwrap_or((0.0, -HUG_HEIGHT * self.scale()));
+        (if faces_left { -x } else { x }, y)
+    }
+
+    /// Where the feet go when the pet takes the pointer.
+    fn pointer_hug(&self, faces_left: bool) -> Option<(f32, f32)> {
+        let (x, y) = self.grip(faces_left);
+        self.room_at(self.pointer.0 - x, self.pointer.1 - y)
+    }
+
+    fn room_at(&self, x: f32, y: f32) -> Option<(f32, f32)> {
+        let (low, high) = self.walkway(None);
+        let fits = (low..=high).contains(&x)
+            && (self.area.top + HEADROOM * self.scale()..=self.area.ground).contains(&y);
+        fits.then_some((x, y))
+    }
+}
+
+pub struct Pet {
+    /// Centre of the pet, in screen pixels.
+    pub x: f32,
+    /// Height of the pet's feet, not counting hops.
+    pub y: f32,
+    pub faces_left: bool,
+    pub activity: Activity,
+    /// Seconds since the current activity began.
+    pub elapsed: f32,
+    duration: f32,
+    /// The window the pet stands on, or `None` for the ground.
+    perch: Option<Ledge>,
+    flight: Option<Flight>,
+    velocity: (f32, f32),
+    /// Seconds since the start. An f32 would become too coarse after a few days.
+    clock: f64,
+    next_ledge_check: f64,
+    fall_ledges: Vec<Ledge>,
+    /// Recent positions while held: time, x, y.
+    trail: VecDeque<(f64, f32, f32)>,
+    pointer: Option<(f32, f32)>,
+    pointer_moved_at: f64,
+    /// How far the pointer has rubbed over the pet recently.
+    petting: f32,
+    pokes: u32,
+    last_poke: f64,
+    looks_up: bool,
+    pub clingy: Clingy,
+    paused: bool,
+    next_sound: f32,
+    last_note: f64,
+    last_theft: f64,
+    /// Where the stolen pointer should be, relative to the feet.
+    hug: (f32, f32),
+    /// Where the stolen pointer was last put.
+    carried: Option<(f32, f32)>,
+    struggle: f32,
+    legs: u32,
+    events: Vec<Event>,
+    rng: Rng,
+}
+
+impl Pet {
+    pub fn new(area: &Area, character: &Character, mut rng: Rng) -> Self {
+        let margin = character.width as f32 / 2.0;
+        let x = rng.range(area.left + margin, (area.right - margin).max(area.left + margin));
+        let faces_left = rng.unit() < 0.5;
+        Self {
+            x,
+            y: area.ground,
+            faces_left,
+            activity: Activity::Idle,
+            elapsed: 0.0,
+            duration: 2.0,
+            perch: None,
+            flight: None,
+            velocity: (0.0, 0.0),
+            clock: 0.0,
+            next_ledge_check: 0.0,
+            fall_ledges: Vec::new(),
+            trail: VecDeque::new(),
+            pointer: None,
+            pointer_moved_at: f64::NEG_INFINITY,
+            petting: 0.0,
+            pokes: 0,
+            last_poke: f64::NEG_INFINITY,
+            looks_up: false,
+            clingy: Clingy::default(),
+            paused: false,
+            next_sound: 0.0,
+            last_note: 0.0,
+            last_theft: 0.0,
+            hug: (0.0, 0.0),
+            carried: None,
+            struggle: 0.0,
+            legs: 0,
+            events: Vec::new(),
+            rng,
+        }
+    }
+
+    pub fn animation(&self, character: &Character) -> &'static str {
+        match self.activity {
+            Activity::Idle | Activity::Ride if self.looks_up && character.has("look_up") => "look_up",
+            Activity::Idle | Activity::Ride => "idle",
+            Activity::Walk | Activity::Follow => "walk",
+            Activity::Hop if character.has("hop") => "hop",
+            Activity::Hop => "walk",
+            Activity::Sleep => "sleep",
+            Activity::Preen => "preen",
+            Activity::Sing => "sing",
+            Activity::Play => "play",
+            Activity::Happy | Activity::Note => "happy",
+            Activity::Surprised => "surprised",
+            Activity::Annoyed => "annoyed",
+            Activity::Steal if character.has("carry") => "carry",
+            Activity::Fly | Activity::Steal => "fly",
+            Activity::Fall if character.has("fall") => "fall",
+            Activity::Fall | Activity::Held => "held",
+        }
+    }
+
+    /// Height of the feet on the screen, including hops.
+    pub fn feet(&self, character: &Character) -> f32 {
+        if self.activity != Activity::Hop {
+            return self.y;
+        }
+        let p = (self.elapsed / self.hop_seconds(character)).fract();
+        self.y - HOP_HEIGHT * character.display_scale * 4.0 * p * (1.0 - p)
+    }
+
+    fn hop_seconds(&self, character: &Character) -> f32 {
+        if character.has("hop") { character.animation("hop").seconds() } else { 0.4 }
+    }
+
+    /// Starts a standing activity that lasts a whole number of animation cycles.
+    fn perform(&mut self, activity: Activity, cycles: f32, character: &Character) {
+        self.begin(activity, 0.0);
+        let name = self.animation(character);
+        let cycle = if character.has(name) { character.animation(name).seconds() } else { 1.0 };
+        self.duration = cycle * cycles;
+    }
+
+    fn is_standing(&self) -> bool {
+        !matches!(self.activity, Activity::Fly | Activity::Fall | Activity::Held | Activity::Steal | Activity::Ride)
+    }
+
+    /// Clicks should reach whatever is under a pet that sits on the pointer or is about to.
+    pub fn lets_clicks_through(&self) -> bool {
+        self.activity == Activity::Ride
+            || self.activity == Activity::Fly && self.flight.as_ref().is_some_and(|f| f.chases.is_some())
+    }
+
+    pub fn is_held(&self) -> bool {
+        self.activity == Activity::Held
+    }
+
+    fn begin(&mut self, activity: Activity, duration: f32) {
+        self.activity = activity;
+        self.duration = duration;
+        self.elapsed = 0.0;
+        self.next_ledge_check = self.clock;
+        self.next_sound = 0.0;
+    }
+
+    pub fn take_events(&mut self) -> Vec<Event> {
+        std::mem::take(&mut self.events)
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.paused
+    }
+
+    /// A paused pet naps where it is. It can still be petted and moved.
+    pub fn set_paused(&mut self, paused: bool) {
+        self.paused = paused;
+        self.let_go_of_pointer();
+        if self.is_standing() {
+            self.begin(Activity::Idle, 0.4);
+        }
+    }
+
+    /// Stops riding, stealing or flying to the pointer.
+    pub fn let_go_of_pointer(&mut self) {
+        self.carried = None;
+        if self.activity == Activity::Steal || self.lets_clicks_through() {
+            self.flight = None;
+            self.fall((0.0, 0.0));
+        }
+    }
+
+    /// While the pet has the pointer, the place where it should be now.
+    pub fn carries_pointer_to(&self) -> Option<(f32, f32)> {
+        self.carried.filter(|_| self.activity == Activity::Steal)
+    }
+
+    /// Makes the sound that goes with the current activity.
+    fn speak(&mut self, character: &Character) {
+        let cycle = |name: &str, cycles: f32| character.animation(name).seconds() * cycles;
+        let (name, repeat) = match self.activity {
+            Activity::Sing => ("sing", cycle("sing", 1.0)),
+            Activity::Happy => ("happy", cycle("happy", 2.0)),
+            Activity::Surprised => ("surprised", f32::INFINITY),
+            Activity::Annoyed => ("annoyed", f32::INFINITY),
+            Activity::Held => ("held", f32::INFINITY),
+            Activity::Note | Activity::Ride | Activity::Steal => ("chirp", f32::INFINITY),
+            _ => return,
+        };
+        // A little early is fine; the end of an activity must not start another phrase.
+        if self.elapsed >= self.next_sound && self.elapsed + 0.05 < self.duration {
+            self.next_sound += repeat;
+            let variant = self.rng.unit();
+            self.events.push(Event::Sound(name, variant));
+        }
+    }
+
+    /// Loses a feather, with this chance.
+    fn shed(&mut self, chance: f32, scale: f32) {
+        if self.clingy != Clingy::Off && self.rng.unit() < chance {
+            self.events.push(Event::Feather { x: self.x, y: self.y - 45.0 * scale });
+        }
+    }
+
+    /// Reacts to a click.
+    pub fn poke(&mut self, character: &Character) {
+        if !self.is_standing() {
+            return;
+        }
+        if self.clock - self.last_poke > POKE_MEMORY {
+            self.pokes = 0;
+        }
+        self.pokes += 1;
+        self.last_poke = self.clock;
+        self.petting = 0.0;
+        if self.activity == Activity::Annoyed {
+            return; // Already making its point.
+        }
+        self.face_pointer(character.display_scale);
+        if self.pokes >= POKES_UNTIL_ANNOYED {
+            self.pokes = 0;
+            self.perform(Activity::Annoyed, 3.0, character);
+        } else {
+            self.perform(Activity::Surprised, 1.0, character);
+        }
+        self.speak(character);
+    }
+
+    /// Turns to the pointer, unless it is right above or below.
+    fn face_pointer(&mut self, scale: f32) {
+        if let Some((x, _)) = self.pointer
+            && (x - self.x).abs() > 20.0 * scale
+        {
+            self.faces_left = x < self.x;
+        }
+    }
+
+    /// Follows the pointer with its eyes, and notices petting.
+    fn notice_pointer(&mut self, dt: f32, world: &World) {
+        let s = world.scale();
+        let before = self.pointer.replace(world.pointer).unwrap_or(world.pointer);
+        let moved = (world.pointer.0 - before.0).hypot(world.pointer.1 - before.1);
+        if moved > 0.0 {
+            self.pointer_moved_at = self.clock;
+        }
+        let (dx, dy) = (world.pointer.0 - self.x, world.pointer.1 - self.y);
+
+        self.petting = (self.petting - PETTING_FADE * s * dt).max(0.0);
+        let on_pet = dx.abs() < 42.0 * s && (-100.0 * s..0.0).contains(&dy);
+        if self.is_standing() && on_pet {
+            // Capped, so that one fast sweep is not mistaken for petting.
+            self.petting += moved.min(60.0 * s);
+        }
+        if self.petting >= PETTING_DISTANCE * s {
+            self.petting = 0.0;
+            self.pokes = 0;
+            if self.activity == Activity::Happy {
+                // Keep going for as long as the petting does.
+                let cycle = world.character.animation(self.animation(world.character)).seconds();
+                self.duration = ((self.elapsed / cycle).ceil() + 1.0) * cycle;
+            } else {
+                self.perform(Activity::Happy, 2.0, world.character);
+            }
+        }
+
+        let near = dx.hypot(dy + 50.0 * s) < WATCH_DISTANCE * s;
+        let watching = near && self.clock - self.pointer_moved_at < 3.0 && self.activity == Activity::Idle;
+        if watching {
+            self.face_pointer(s);
+        }
+        self.looks_up = watching && dy < -130.0 * s;
+    }
+
+    pub fn grab(&mut self) {
+        self.perch = None;
+        self.flight = None;
+        self.trail.clear();
+        self.begin(Activity::Held, f32::INFINITY);
+    }
+
+    pub fn drag_to(&mut self, x: f32, y: f32) {
+        if !self.is_held() {
+            return;
+        }
+        (self.x, self.y) = (x, y);
+        self.trail.push_back((self.clock, x, y));
+        while self.trail.len() > 1 && self.trail[0].0 < self.clock - THROW_WINDOW {
+            self.trail.pop_front();
+        }
+    }
+
+    /// Lets go. The pet keeps the speed of the recent mouse movement.
+    pub fn release(&mut self, display_scale: f32) {
+        if !self.is_held() {
+            return;
+        }
+        let mut velocity = (0.0, 0.0);
+        if let (Some(a), Some(b)) = (self.trail.front(), self.trail.back()) {
+            let dt = (b.0 - a.0) as f32;
+            if dt > 0.005 {
+                velocity = ((b.1 - a.1) / dt, (b.2 - a.2) / dt);
+            }
+        }
+        let speed = velocity.0.hypot(velocity.1);
+        let limit = MAX_THROW_SPEED * display_scale;
+        if speed > limit {
+            velocity = (velocity.0 * limit / speed, velocity.1 * limit / speed);
+        }
+        self.fall(velocity);
+    }
+
+    fn fall(&mut self, velocity: (f32, f32)) {
+        self.perch = None;
+        self.velocity = velocity;
+        if velocity.0.abs() > 1.0 {
+            self.faces_left = velocity.0 < 0.0;
+        }
+        self.begin(Activity::Fall, f32::INFINITY);
+    }
+
+    pub fn update(&mut self, dt: f32, world: &World) {
+        self.clock += dt as f64;
+        self.elapsed += dt;
+        self.notice_pointer(dt, world);
+        match self.activity {
+            Activity::Held => {}
+            Activity::Fly => self.update_flight(world),
+            Activity::Fall => self.update_fall(dt.min(0.05), world),
+            Activity::Ride => self.update_ride(dt, world),
+            Activity::Steal => self.update_theft(dt, world),
+            _ => self.update_standing(dt, world),
+        }
+        self.speak(world.character);
+    }
+
+    fn ledge_check_due(&mut self) -> bool {
+        let due = self.clock >= self.next_ledge_check;
+        if due {
+            self.next_ledge_check = self.clock + LEDGE_CHECK;
+        }
+        due
+    }
+
+    fn update_standing(&mut self, dt: f32, world: &World) {
+        if let Some(old) = self.perch {
+            if self.ledge_check_due() {
+                let edges: Vec<_> = (world.ledges)().into_iter().filter(|l| l.window == old.window).collect();
+                if edges.iter().any(|l| has_moved(l, &old)) {
+                    return self.fly_somewhere(world, Some(old.window));
+                }
+                let usable = world.usable_ledges();
+                let Some(edge) =
+                    usable.iter().find(|l| l.window == old.window && l.left <= self.x && self.x <= l.right)
+                else {
+                    // The window closed, or another one now covers this spot.
+                    return self.fall((0.0, 0.0));
+                };
+                self.perch = Some(*edge);
+                self.y = edge.y;
+            }
+        } else {
+            self.y = world.area.ground;
+        }
+
+        if self.activity == Activity::Follow {
+            let distance = world.pointer.0 - self.x;
+            if distance.abs() < 45.0 * world.scale() {
+                return self.perform(Activity::Idle, 1.0, world.character);
+            }
+            self.faces_left = distance < 0.0;
+        }
+        let speed = match self.activity {
+            Activity::Walk | Activity::Follow => world.character.walk_speed,
+            Activity::Hop => HOP_LENGTH * world.scale() / self.hop_seconds(world.character),
+            _ => 0.0,
+        };
+        self.x += speed * dt * if self.faces_left { -1.0 } else { 1.0 };
+        let (low, high) = world.walkway(self.perch);
+        if self.x <= low {
+
+            self.x = low;
+            self.faces_left = false;
+        } else if self.x >= high {
+            self.x = high;
+            self.faces_left = true;
+        }
+        if self.activity == Activity::Follow && (self.x == low || self.x == high) {
+            self.elapsed = self.duration; // The pointer is out of reach from here.
+        }
+        if self.elapsed >= self.duration {
+            self.choose_next(world);
+        }
+    }
+
+    fn choose_next(&mut self, world: &World) {
+        if self.activity == Activity::Annoyed {
+            self.shed(1.0, world.scale());
+            return self.fly_somewhere(world, self.perch.map(|l| l.window));
+        }
+        // Always pause between activities, so that changes look natural.
+        if self.activity != Activity::Idle {
+            let pause = self.rng.range(1.5, 6.0);
+            return self.begin(Activity::Idle, pause);
+        }
+        let c = world.character;
+        if self.paused {
+            let rest = if c.has("sleep") { Activity::Sleep } else { Activity::Idle };
+            return self.begin(rest, f32::INFINITY);
+        }
+        // Follow, ride, steal, note; the chance of loose feathers; seconds between notes.
+        let ([follow, ride, steal, note], loose, note_gap) = match self.clingy {
+            Clingy::Off => ([0.0; 4], 0.0, f64::INFINITY),
+            Clingy::Mild => ([13.0, 3.0, 0.0, 3.0], 0.25, 180.0),
+            Clingy::Needy => ([22.0, 6.0, 7.0, 7.0], 0.5, 60.0),
+        };
+        let still_for = self.clock - self.pointer_moved_at;
+        let fresh = still_for < POINTER_IS_FRESH;
+        let follows = fresh
+            && (world.area.left..=world.area.right).contains(&world.pointer.0)
+            && (world.pointer.0 - self.x).abs() > 80.0 * world.scale();
+        let rides = fresh && c.has("fly") && world.pointer_seat().is_some();
+        // Not while the mouse is in use, and not again and again.
+        let steals = fresh
+            && c.has("fly")
+            && still_for > 1.0
+            && !world.pointer_busy
+            && self.clock - self.last_theft > SECONDS_BETWEEN_THEFTS
+            && world.pointer_hug(world.pointer.0 < self.x).is_some();
+        let writes = self.perch.is_none() && !c.notes.is_empty() && self.clock - self.last_note > note_gap;
+        // Each number is the chance of that activity, relative to the others.
+        let choices = [
+            (Activity::Walk, if c.has("walk") { 26.0 } else { 0.0 }),
+            (Activity::Follow, if follows && c.has("walk") { follow } else { 0.0 }),
+            (Activity::Hop, 11.0),
+            (Activity::Fly, if c.has("fly") { 17.0 } else { 0.0 }),
+            (Activity::Ride, if rides { ride } else { 0.0 }),
+            (Activity::Steal, if steals { steal } else { 0.0 }),
+            (Activity::Note, if writes { note } else { 0.0 }),
+            (Activity::Sleep, if !c.has("sleep") { 0.0 } else if still_for > USER_IS_AWAY { 24.0 } else { 6.0 }),
+            (Activity::Preen, if c.has("preen") { 11.0 } else { 0.0 }),
+            (Activity::Sing, if c.has("sing") { 8.0 } else { 0.0 }),
+            (Activity::Play, if c.has("play") { 8.0 } else { 0.0 }),
+            (Activity::Idle, 6.0),
+        ];
+        let mut roll = self.rng.unit() * choices.iter().map(|(_, weight)| weight).sum::<f32>();
+        let mut choice = Activity::Idle;
+        for (activity, weight) in choices {
+            if roll < weight {
+                choice = activity;
+                break;
+            }
+            roll -= weight;
+        }
+        match choice {
+            Activity::Fly => {
+                self.shed(loose, world.scale());
+                return self.fly_somewhere(world, None);
+            }
+            Activity::Ride => return self.fly_to_pointer(world, false, 0),
+            Activity::Steal => {
+                self.last_theft = self.clock;
+                return self.fly_to_pointer(world, true, 0);
+            }
+            Activity::Note => {
+                self.last_note = self.clock;
+                self.perform(Activity::Note, 3.0, c);
+                let text = self.rng.unit();
+                self.events.push(Event::Note { x: self.x, faces_left: self.faces_left, text });
+            }
+            Activity::Hop => {
+                let hops = self.rng.range(2.0, 7.0).floor();
+                self.begin(Activity::Hop, hops * self.hop_seconds(c));
+            }
+            Activity::Preen | Activity::Play => {
+                let cycles = self.rng.range(1.0, 4.0).floor();
+                self.perform(choice, cycles, c);
+                if choice == Activity::Preen {
+                    self.shed(loose, world.scale());
+                }
+            }
+            Activity::Sing => {
+                let cycles = self.rng.range(3.0, 7.0).floor();
+                self.perform(choice, cycles, c);
+            }
+            _ => {
+                let (shortest, longest) = match choice {
+                    Activity::Walk => (2.0, 10.0),
+                    Activity::Follow => (4.0, 10.0),
+                    Activity::Sleep => (20.0, 60.0),
+                    _ => (2.0, 6.0),
+                };
+                let seconds = self.rng.range(shortest, longest);
+                self.begin(choice, seconds);
+            }
+        }
+        if matches!(self.activity, Activity::Walk | Activity::Hop) && self.rng.unit() < 0.45 {
+            self.faces_left = !self.faces_left;
+        }
+    }
+
+    /// Flies to a random window or a spot on the ground, but not to the window `avoid`.
+    fn fly_somewhere(&mut self, world: &World, avoid: Option<isize>) {
+        if !world.character.has("fly") {
+            return self.fall((0.0, 0.0));
+        }
+        let mut ledges = world.usable_ledges();
+        ledges.retain(|l| Some(l.window) != avoid);
+        let perch = if !ledges.is_empty() && self.rng.unit() < 0.65 {
+            let i = (self.rng.unit() * ledges.len() as f32) as usize;
+            Some(ledges[i.min(ledges.len() - 1)])
+        } else {
+            None
+        };
+        let (low, high) = world.walkway(perch);
+        let mut x = self.rng.range(low, high);
+        for _ in 0..4 {
+            // Prefer a real journey over landing almost where it started.
+            if (x - self.x).abs() > 150.0 * world.scale() {
+                break;
+            }
+            x = self.rng.range(low, high);
+        }
+        self.take_off((x, perch.map_or(world.area.ground, |l| l.y)), perch, None, false, world);
+    }
+
+    /// Flies to the pointer to take it or to sit on it. `chases` is how often it has moved away so far.
+    fn fly_to_pointer(&mut self, world: &World, steals: bool, chases: u32) {
+        let left = world.pointer.0 < self.x;
+        let target = if steals { world.pointer_hug(left) } else { world.pointer_seat() };
+        match target {
+            Some(to) if chases <= MAX_CHASES => {
+                self.take_off(to, None, Some(chases), steals, world);
+                if steals {
+                    self.faces_left = left; // Beak first, even when it starts right beside the pointer.
+                }
+            }
+            _ => self.fly_somewhere(world, None),
+        }
+    }
+
+    fn take_off(
+        &mut self,
+        to: (f32, f32),
+        perch: Option<Ledge>,
+        chases: Option<u32>,
+        steals: bool,
+        world: &World,
+    ) {
+        let distance = (to.0 - self.x).hypot(to.1 - self.y);
+        if (to.0 - self.x).abs() > 1.0 {
+            self.faces_left = to.0 < self.x;
+        }
+        self.perch = None;
+        self.flight = Some(Flight {
+            from: (self.x, self.y),
+            to,
+            perch,
+            chases,
+            steals,
+            arc: (distance * 0.25).min(90.0 * world.scale()),
+        });
+        self.begin(Activity::Fly, (distance / (FLY_SPEED * world.scale())).max(0.45));
+    }
+
+    fn begin_theft(&mut self, world: &World) {
+        self.hug = (world.pointer.0 - self.x, world.pointer.1 - self.y);
+        self.carried = Some(world.pointer);
+        self.struggle = 0.0;
+        self.legs = 0;
+        self.steal_leg(world);
+    }
+
+    /// Chooses the next place to run to with the pointer.
+    fn steal_leg(&mut self, world: &World) {
+        let s = world.scale();
+        let (low, high) = world.walkway(None);
+        let away = self.rng.range(180.0, 420.0) * s;
+        // Straight on at first if there is room, otherwise towards the side with more room.
+        let ahead = if self.faces_left { self.x - low } else { high - self.x };
+        let straight_on = self.legs == 0 && ahead >= 180.0 * s;
+        let left = if straight_on { self.faces_left } else { self.x - low > high - self.x };
+        let x = if left { self.x - away } else { self.x + away }.clamp(low, high);
+        let top = world.area.top + HEADROOM * s;
+        let y = (self.y + self.rng.range(-160.0, 160.0) * s).clamp(top, world.area.ground.max(top));
+        if left != self.faces_left {
+            self.faces_left = left;
+            self.hug.0 = -self.hug.0; // The pointer stays in the beak as the pet turns.
+            self.carried = Some(((self.x + self.hug.0).round(), (self.y + self.hug.1).round()));
+        }
+        self.flight =
+            Some(Flight { from: (self.x, self.y), to: (x, y), perch: None, chases: None, steals: true, arc: 0.0 });
+        self.legs += 1;
+        // `begin` would restart the sound.
+        self.activity = Activity::Steal;
+        self.duration = STEAL_LEG;
+        self.elapsed = 0.0;
+        self.next_sound = if self.legs == 1 { 0.0 } else { f32::INFINITY };
+    }
+
+    fn update_theft(&mut self, dt: f32, world: &World) {
+        let s = world.scale();
+        let (Some(put), Some(flight)) = (self.carried, &self.flight) else {
+            return self.let_go_of_pointer();
+        };
+        let (from, to) = (flight.from, flight.to);
+        // Any difference from where the pointer was put is the user pulling. Rounding is not.
+        let pull = (world.pointer.0 - put.0).hypot(world.pointer.1 - put.1);
+        self.struggle = (self.struggle - STRUGGLE_FADE * s * dt).max(0.0) + if pull > 1.5 { pull } else { 0.0 };
+        if world.pointer_busy || self.struggle > STRUGGLE_DISTANCE * s {
+            self.last_theft = self.clock;
+            return self.let_go_of_pointer();
+        }
+        let p = (self.elapsed / self.duration).min(1.0);
+        let eased = p * p * (3.0 - 2.0 * p);
+        self.x = from.0 + (to.0 - from.0) * eased;
+        self.y = from.1 + (to.1 - from.1) * eased;
+        let settle = 1.0 - (-14.0 * dt).exp();
+        let grip = world.grip(self.faces_left);
+        self.hug.0 += (grip.0 - self.hug.0) * settle;
+        self.hug.1 += (grip.1 - self.hug.1) * settle;
+        self.carried = Some(((self.x + self.hug.0).round(), (self.y + self.hug.1).round()));
+        if p >= 1.0 {
+            if self.legs < STEAL_LEGS {
+                return self.steal_leg(world);
+            }
+            self.last_theft = self.clock;
+            self.carried = None;
+            self.fly_somewhere(world, None);
+        }
+    }
+
+    fn update_ride(&mut self, dt: f32, world: &World) {
+        let Some(seat) = world.pointer_seat() else {
+            return self.fly_somewhere(world, None);
+        };
+        let (dx, dy) = (seat.0 - self.x, seat.1 - self.y);
+        if dx.hypot(dy) > RIDE_SLIP * world.scale() {
+            return self.fall((0.0, 0.0));
+        }
+        // Trails the pointer slightly, which looks softer than sticking to it.
+        let catch_up = 1.0 - (-18.0 * dt).exp();
+        self.x += dx * catch_up;
+        self.y += dy * catch_up;
+        if self.elapsed >= self.duration {
+            self.fly_somewhere(world, None);
+        }
+    }
+
+    fn update_flight(&mut self, world: &World) {
+        let Some(flight) = &self.flight else {
+            return self.fall((0.0, 0.0));
+        };
+        let (from, to, arc, perch, chases, steals) =
+            (flight.from, flight.to, flight.arc, flight.perch, flight.chases, flight.steals);
+        let p = (self.elapsed / self.duration).min(1.0);
+        let eased = p * p * (3.0 - 2.0 * p);
+        self.x = from.0 + (to.0 - from.0) * eased;
+        self.y = from.1 + (to.1 - from.1) * eased - arc * (eased * PI).sin();
+        // Do not leave through the top, unless the pet was dropped up there.
+        let ceiling = (world.area.top + HEADROOM * world.scale()).min(from.1);
+        self.y = self.y.max(ceiling);
+
+        if let Some(chases) = chases {
+            // Look again near the end, when the pointer's new place matters.
+            if p >= 0.6 {
+                let target = if steals { world.pointer_hug(self.faces_left) } else { world.pointer_seat() };
+                let near = target.is_some_and(|s| (s.0 - to.0).hypot(s.1 - to.1) <= CHASE_DISTANCE * world.scale());
+                if !near {
+                    return self.fly_to_pointer(world, steals, chases + 1);
+                }
+            }
+            if p >= 1.0 {
+                self.flight = None;
+                if steals && world.pointer_busy {
+                    return self.fly_somewhere(world, None);
+                } else if steals {
+                    return self.begin_theft(world);
+                }
+                let seconds = self.rng.range(4.0, 8.0);
+                return self.begin(Activity::Ride, seconds);
+            }
+        }
+        if let Some(target) = perch
+            && (self.ledge_check_due() || p >= 1.0)
+        {
+            let there = world
+                .usable_ledges()
+                .into_iter()
+                .find(|l| l.window == target.window && !has_moved(l, &target) && l.left <= to.0 && to.0 <= l.right);
+            if there.is_none() {
+                return self.fly_somewhere(world, Some(target.window));
+            }
+        }
+        if p >= 1.0 {
+            self.land(perch, world);
+        }
+    }
+
+    fn update_fall(&mut self, dt: f32, world: &World) {
+        let s = world.scale();
+        if self.ledge_check_due() {
+            self.fall_ledges = world.usable_ledges();
+        }
+        let before = self.y;
+        self.velocity.1 += GRAVITY * s * dt;
+        self.x += self.velocity.0 * dt;
+        self.y += self.velocity.1 * dt;
+
+        // Bounce off the sides and the top of the screen.
+        let (low, high) = world.walkway(None);
+        if self.x < low || self.x > high {
+            self.x = self.x.clamp(low, high);
+            self.velocity.0 *= -0.5;
+            self.faces_left = self.velocity.0 < 0.0;
+        }
+        let ceiling = world.area.top + HEADROOM * s;
+        if self.y < ceiling && self.velocity.1 < 0.0 {
+            self.velocity.1 = 0.0;
+        }
+
+        let landing = self
+            .fall_ledges
+            .iter()
+            .filter(|l| before <= l.y && l.y <= self.y && l.left <= self.x && self.x <= l.right)
+            .min_by(|a, b| a.y.total_cmp(&b.y))
+            .copied();
+        if landing.is_some() || self.y >= world.area.ground {
+            self.land(landing, world);
+        } else if self.elapsed >= FALL_BEFORE_FLYING && world.character.has("fly") {
+            self.fly_somewhere(world, None);
+        }
+    }
+
+    fn land(&mut self, perch: Option<Ledge>, world: &World) {
+        self.flight = None;
+        self.perch = perch;
+        self.y = perch.map_or(world.area.ground, |l| l.y);
+        let pause = self.rng.range(1.0, 4.0);
+        self.begin(Activity::Idle, pause);
+    }
+
+    /// How long the app may sleep before something visible can change.
+    pub fn next_update_in(&self, character: &Character) -> f32 {
+        if !self.is_standing() || matches!(self.activity, Activity::Walk | Activity::Follow | Activity::Hop) {
+            return 1.0 / 60.0;
+        }
+        let fps = character.animation(self.animation(character)).fps;
+        let next_frame = ((self.elapsed * fps).floor() + 1.0) / fps - self.elapsed;
+        let mut wait = next_frame.min(self.duration - self.elapsed);
+        if self.perch.is_some() {
+            wait = wait.min((self.next_ledge_check - self.clock) as f32);
+        }
+        wait.max(0.005)
+    }
+}
+
+fn has_moved(now: &Ledge, before: &Ledge) -> bool {
+    (now.origin - before.origin).abs() > STARTLE_DISTANCE || (now.y - before.y).abs() > STARTLE_DISTANCE
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::character::Source;
+    use std::path::Path;
+
+    const AREA: Area = Area { left: 0.0, right: 1000.0, top: 0.0, ground: 700.0 };
+    const SHELF: Ledge = Ledge { window: 7, origin: 200.0, left: 200.0, right: 800.0, y: 300.0 };
+    const STEP: f32 = 1.0 / 60.0;
+
+    fn green_lovebird() -> Character {
+        Character::load(&Source::Folder(Path::new(env!("CARGO_MANIFEST_DIR")).join("characters/green-lovebird")), 1.0).unwrap()
+    }
+
+    /// A pointer on another monitor, where the pet ignores it.
+    const FAR_AWAY: (f32, f32) = (-5000.0, -5000.0);
+
+    fn step(pet: &mut Pet, c: &Character, dt: f32, ledges: &[Ledge]) {
+        step_near(pet, c, dt, ledges, FAR_AWAY);
+    }
+
+    fn step_near(pet: &mut Pet, c: &Character, dt: f32, ledges: &[Ledge], pointer: (f32, f32)) {
+        pet.update(dt, &World { area: AREA, character: c, pointer, pointer_busy: false, ledges: &|| ledges.to_vec() });
+    }
+
+    /// Standing on the ground at x = 500, for a long time.
+    fn standing(activity: Activity, c: &Character) -> Pet {
+        let mut pet = Pet::new(&AREA, c, Rng::new(31));
+        pet.x = 500.0;
+        pet.begin(activity, 1000.0);
+        pet
+    }
+
+
+    /// Moves around for a second, then rests for four.
+    fn wandering_pointer(i: usize) -> (f32, f32) {
+        let t = (i / 300) as f32 + ((i % 300) as f32 / 60.0).min(1.0);
+        (500.0 + 380.0 * (t * 1.3).sin(), 400.0 + 250.0 * (t * 0.7).cos())
+    }
+
+    fn perched(seed: u64) -> Pet {
+        let c = green_lovebird();
+        let mut pet = Pet::new(&AREA, &c, Rng::new(seed));
+        (pet.x, pet.y, pet.perch) = (500.0, SHELF.y, Some(SHELF));
+        pet.begin(Activity::Sleep, 1000.0);
+        pet
+    }
+
+    fn settle(pet: &mut Pet, c: &Character, ledges: &[Ledge]) {
+        for _ in 0..1200 {
+            step(pet, c, STEP, ledges);
+            if pet.activity == Activity::Idle {
+                return;
+            }
+        }
+        panic!("still {:?} after 20 seconds", pet.activity);
+    }
+
+    #[test]
+    fn hours_of_life_stay_on_screen_and_use_every_activity() {
+        let c = green_lovebird();
+        for seed in 1..6 {
+            let mut pet = Pet::new(&AREA, &c, Rng::new(seed * 7919));
+            let mut seconds = [0.0f32; Activity::Ride as usize + 1];
+            let mut on_window = 0.0;
+            for i in 0..216_000 {
+                step_near(&mut pet, &c, STEP, &[SHELF], wandering_pointer(i));
+                assert!((64.0..=936.0).contains(&pet.x), "x is {}", pet.x);
+                assert!((HEADROOM..=700.0).contains(&pet.y), "y is {}", pet.y);
+                seconds[pet.activity as usize] += STEP;
+                if pet.perch.is_some() {
+                    assert_eq!(pet.y, SHELF.y);
+                    on_window += STEP;
+                }
+            }
+            for a in [
+                Activity::Idle, Activity::Walk, Activity::Follow, Activity::Hop, Activity::Sleep, Activity::Fly,
+                Activity::Preen, Activity::Sing, Activity::Play, Activity::Ride,
+            ] {
+                assert!(seconds[a as usize] > 5.0, "seed {seed}: {a:?} for {} s", seconds[a as usize]);
+            }
+            assert!((300.0..3300.0).contains(&on_window), "seed {seed}: {on_window} s on the window");
+        }
+    }
+
+    #[test]
+    fn flights_and_hops_move_smoothly() {
+        let c = green_lovebird();
+        let mut pet = Pet::new(&AREA, &c, Rng::new(77));
+        let mut last = (pet.x, pet.feet(&c));
+        for i in 0..216_000 {
+            step_near(&mut pet, &c, STEP, &[SHELF], wandering_pointer(i));
+            let now = (pet.x, pet.feet(&c));
+            let jump = (now.0 - last.0).hypot(now.1 - last.1);
+            assert!(jump < 25.0, "jumped {jump} px while {:?}", pet.activity);
+            last = now;
+        }
+    }
+
+    #[test]
+    fn turns_around_at_the_edge() {
+        let c = green_lovebird();
+        let mut pet = Pet::new(&AREA, &c, Rng::new(3));
+        (pet.x, pet.faces_left) = (935.9, false);
+        pet.begin(Activity::Walk, 100.0);
+        step(&mut pet, &c, 0.1, &[]);
+        assert!(pet.faces_left);
+        step(&mut pet, &c, 0.1, &[]);
+        assert!(pet.x < 936.0);
+    }
+
+    #[test]
+    fn falls_when_its_window_closes_then_recovers() {
+        let c = green_lovebird();
+        let mut pet = perched(11);
+        step(&mut pet, &c, STEP, &[SHELF]);
+        assert_eq!(pet.activity, Activity::Sleep);
+        for _ in 0..12 {
+            step(&mut pet, &c, STEP, &[]);
+        }
+        assert_eq!(pet.activity, Activity::Fall);
+        settle(&mut pet, &c, &[]);
+        assert_eq!((pet.y, pet.perch), (700.0, None));
+    }
+
+    #[test]
+    fn flies_off_when_its_window_moves() {
+        let c = green_lovebird();
+        for (dx, dy) in [(40.0, 0.0), (0.0, 40.0)] {
+            let mut pet = perched(12);
+            let moved =
+                Ledge { origin: 200.0 + dx, left: 200.0 + dx, right: 800.0 + dx, y: 300.0 + dy, ..SHELF };
+            step(&mut pet, &c, STEP, &[moved]);
+            assert_eq!(pet.activity, Activity::Fly);
+            settle(&mut pet, &c, &[moved]);
+        }
+    }
+
+    #[test]
+    fn flies_off_when_its_window_moves_to_the_top_of_the_screen() {
+        let c = green_lovebird();
+        let mut pet = perched(12);
+        step(&mut pet, &c, STEP, &[Ledge { y: 0.0, ..SHELF }]);
+        assert_eq!(pet.activity, Activity::Fly);
+    }
+
+    #[test]
+    fn leaves_when_another_window_covers_its_spot() {
+        let c = green_lovebird();
+        let mut pet = perched(13);
+        step(&mut pet, &c, STEP, &[Ledge { right: 450.0, ..SHELF }]);
+        assert_eq!(pet.activity, Activity::Fall);
+    }
+
+    #[test]
+    fn changes_course_when_the_target_window_disappears() {
+        let c = green_lovebird();
+        for seed in 1..200 {
+            let mut pet = Pet::new(&AREA, &c, Rng::new(seed));
+            pet.fly_somewhere(&World { area: AREA, character: &c, ledges: &|| vec![SHELF], pointer: FAR_AWAY, pointer_busy: false }, None);
+            settle(&mut pet, &c, &[]);
+            assert_eq!((pet.y, pet.perch), (700.0, None));
+        }
+    }
+
+    #[test]
+    fn dropped_gently_above_a_window_it_lands_there() {
+        let c = green_lovebird();
+        let mut pet = Pet::new(&AREA, &c, Rng::new(21));
+        pet.grab();
+        for _ in 0..20 {
+            step(&mut pet, &c, STEP, &[SHELF]);
+            pet.drag_to(500.0, 260.0);
+        }
+        assert_eq!((pet.x, pet.y), (500.0, 260.0));
+        pet.release(1.0);
+        settle(&mut pet, &c, &[SHELF]);
+        assert_eq!((pet.x, pet.perch), (500.0, Some(SHELF)));
+    }
+
+    #[test]
+    fn thrown_hard_it_follows_the_throw_and_ends_up_standing() {
+        let c = green_lovebird();
+        for (vx, vy) in [(60.0, -20.0), (-60.0, -20.0), (0.0, -60.0), (5.0, 60.0)] {
+            let mut pet = Pet::new(&AREA, &c, Rng::new(22));
+            pet.grab();
+            for i in 0..5 {
+                step(&mut pet, &c, STEP, &[]);
+                pet.drag_to(500.0 + vx * i as f32, 400.0 + vy * i as f32);
+            }
+            pet.release(1.0);
+            assert!(pet.velocity.0.hypot(pet.velocity.1) <= MAX_THROW_SPEED + 1.0);
+            assert!(pet.velocity.0 * vx >= 0.0 && pet.velocity.1 * vy > 0.0);
+            settle(&mut pet, &c, &[]);
+            assert_eq!(pet.y, 700.0);
+            assert!((64.0..=936.0).contains(&pet.x));
+        }
+    }
+
+    #[test]
+    fn holding_still_before_letting_go_is_not_a_throw() {
+        let c = green_lovebird();
+        let mut pet = Pet::new(&AREA, &c, Rng::new(23));
+        pet.grab();
+        for i in 0..40 {
+            step(&mut pet, &c, STEP, &[]);
+            pet.drag_to(300.0 + 20.0 * i.min(10) as f32, 400.0);
+        }
+        pet.release(1.0);
+        assert_eq!(pet.velocity, (0.0, 0.0));
+    }
+
+    #[test]
+    fn survives_a_screen_narrower_than_the_pet() {
+        let c = green_lovebird();
+        let tiny = Area { left: 0.0, right: 50.0, top: 0.0, ground: 40.0 };
+        let mut pet = Pet::new(&tiny, &c, Rng::new(5));
+        for _ in 0..10_000 {
+            pet.update(0.05, &World { area: tiny, character: &c, ledges: &Vec::new, pointer: FAR_AWAY, pointer_busy: false });
+        }
+        assert_eq!(pet.x, 64.0);
+    }
+
+    #[test]
+    fn sleeping_pet_rarely_wakes_the_computer() {
+        let c = green_lovebird();
+        let mut pet = Pet::new(&AREA, &c, Rng::new(9));
+        pet.begin(Activity::Sleep, 30.0);
+        assert!(pet.next_update_in(&c) > 0.5);
+    }
+
+    /// Rubs the pointer from side to side over the pet at 400 pixels per second.
+    fn rub(pet: &mut Pet, c: &Character, seconds: f32) {
+        for i in 0..(seconds / STEP) as usize {
+            let sweep = (i as f32 * 400.0 * STEP) % 120.0;
+            let x = pet.x - 30.0 + if sweep < 60.0 { sweep } else { 120.0 - sweep };
+            step_near(pet, c, STEP, &[], (x, 650.0));
+        }
+    }
+
+    #[test]
+    fn petting_makes_it_happy_even_from_sleep_and_lasts_as_long_as_the_petting() {
+        let c = green_lovebird();
+        for activity in [Activity::Idle, Activity::Sleep, Activity::Preen, Activity::Annoyed] {
+            let mut pet = standing(activity, &c);
+            rub(&mut pet, &c, 1.0);
+            assert_eq!(pet.activity, Activity::Happy, "from {activity:?}");
+            rub(&mut pet, &c, 5.0);
+            assert_eq!(pet.activity, Activity::Happy);
+            for _ in 0..120 {
+                step(&mut pet, &c, STEP, &[]);
+            }
+            assert_ne!(pet.activity, Activity::Happy);
+        }
+    }
+
+    #[test]
+    fn passing_over_the_pet_or_resting_on_it_is_not_petting() {
+        let c = green_lovebird();
+        for pixels_per_step in [2.0, 8.0, 25.0, 70.0] {
+            let mut pet = standing(Activity::Sleep, &c);
+            let mut x = 300.0;
+            while x < 700.0 {
+                step_near(&mut pet, &c, STEP, &[], (x, 650.0));
+                x += pixels_per_step;
+            }
+            for _ in 0..200 {
+                step_near(&mut pet, &c, STEP, &[], (500.0, 650.0));
+            }
+            assert_eq!(pet.activity, Activity::Sleep, "{pixels_per_step} px per step");
+        }
+    }
+
+    #[test]
+    fn one_click_surprises_it_and_three_make_it_leave() {
+        let c = green_lovebird();
+        let mut pet = standing(Activity::Sleep, &c);
+        pet.poke(&c);
+        assert_eq!(pet.activity, Activity::Surprised);
+        settle(&mut pet, &c, &[]);
+
+        let mut pet = standing(Activity::Idle, &c);
+        for expected in [Activity::Surprised, Activity::Surprised, Activity::Annoyed, Activity::Annoyed] {
+            pet.poke(&c);
+            assert_eq!(pet.activity, expected);
+            step(&mut pet, &c, 0.2, &[]);
+        }
+        while pet.activity == Activity::Annoyed {
+            step(&mut pet, &c, STEP, &[]);
+        }
+        assert_eq!(pet.activity, Activity::Fly);
+    }
+
+    #[test]
+    fn slow_clicks_never_annoy_it() {
+        let c = green_lovebird();
+        let mut pet = standing(Activity::Idle, &c);
+        for _ in 0..6 {
+            pet.begin(Activity::Idle, 1000.0);
+            pet.poke(&c);
+            assert_eq!(pet.activity, Activity::Surprised);
+            pet.begin(Activity::Idle, 1000.0);
+            for _ in 0..5 {
+                step(&mut pet, &c, 1.0, &[]);
+            }
+        }
+    }
+
+    #[test]
+    fn watches_a_nearby_pointer_until_it_stops_moving() {
+        let c = green_lovebird();
+        let mut pet = standing(Activity::Idle, &c);
+        for (x, y, left, up) in [(350.0, 640.0, true, false), (650.0, 640.0, false, false), (420.0, 480.0, true, true)] {
+            step_near(&mut pet, &c, STEP, &[], (x, y));
+            step_near(&mut pet, &c, STEP, &[], (x + 1.0, y));
+            assert_eq!((pet.faces_left, pet.looks_up), (left, up), "pointer at {x},{y}");
+        }
+        assert_eq!(pet.animation(&c), "look_up");
+        for _ in 0..20 {
+            step_near(&mut pet, &c, 0.2, &[], (421.0, 480.0));
+        }
+        assert_eq!(pet.animation(&c), "idle");
+    }
+
+    #[test]
+    fn follows_the_pointer_and_stops_beside_it() {
+        let c = green_lovebird();
+        let mut pet = standing(Activity::Follow, &c);
+        for _ in 0..1200 {
+            step_near(&mut pet, &c, STEP, &[], (300.0, 690.0));
+            if pet.activity == Activity::Idle {
+                break;
+            }
+        }
+        assert_eq!(pet.activity, Activity::Idle);
+        assert!((300.0..=346.0).contains(&pet.x), "stopped at {}", pet.x);
+    }
+
+    fn riding(c: &Character) -> Pet {
+        let mut pet = standing(Activity::Idle, c);
+        let world = World { area: AREA, character: c, pointer: (700.0, 400.0), pointer_busy: false, ledges: &Vec::new };
+        pet.fly_to_pointer(&world, false, 0);
+        while pet.activity == Activity::Fly {
+            assert!(pet.lets_clicks_through());
+            pet.update(STEP, &world);
+        }
+        assert_eq!((pet.activity, pet.x, pet.y), (Activity::Ride, 700.0, 394.0));
+        assert!(pet.lets_clicks_through());
+        pet
+    }
+
+    #[test]
+    fn rides_a_slow_pointer_and_leaves_on_its_own() {
+        let c = green_lovebird();
+        let mut pet = riding(&c);
+        for i in 0..120 {
+            step_near(&mut pet, &c, STEP, &[], (700.0 - 2.0 * i as f32, 400.0));
+            assert_eq!(pet.activity, Activity::Ride);
+        }
+        assert!((pet.x - 462.0).abs() < 10.0, "x is {}", pet.x);
+        for _ in 0..480 {
+            step_near(&mut pet, &c, STEP, &[], (462.0, 400.0));
+        }
+        assert_ne!(pet.activity, Activity::Ride);
+        assert!(!pet.lets_clicks_through());
+    }
+
+    #[test]
+    fn a_shaken_or_unreachable_pointer_ends_the_ride() {
+        let c = green_lovebird();
+        for pointer in [(500.0, 400.0), (700.0, 20.0), FAR_AWAY] {
+            let mut pet = riding(&c);
+            step_near(&mut pet, &c, STEP, &[], pointer);
+            assert!(matches!(pet.activity, Activity::Fall | Activity::Fly), "{:?}", pet.activity);
+            assert!(!pet.lets_clicks_through());
+        }
+    }
+
+    #[test]
+    fn gives_up_on_a_pointer_that_keeps_running_away() {
+        let c = green_lovebird();
+        let mut pet = standing(Activity::Idle, &c);
+        let at = |i: usize| (if (i / 12).is_multiple_of(2) { 200.0 } else { 800.0 }, 400.0);
+        pet.fly_to_pointer(&World { area: AREA, character: &c, pointer: at(0), pointer_busy: false, ledges: &Vec::new }, false, 0);
+        for i in 0..900 {
+            step_near(&mut pet, &c, STEP, &[], at(i));
+            if !pet.lets_clicks_through() {
+                return;
+            }
+        }
+        panic!("still chasing after 15 seconds");
+    }
+
+    #[test]
+    fn a_character_with_only_idle_still_reacts_and_survives() {
+        let dir = std::env::temp_dir().join(format!("vipet-test-{}", std::process::id()));
+        let bird = Path::new(env!("CARGO_MANIFEST_DIR")).join("characters/green-lovebird/idle/00.png");
+        std::fs::create_dir_all(dir.join("idle")).unwrap();
+        std::fs::copy(bird, dir.join("idle/00.png")).unwrap();
+        let text = "name='a'\nauthor='b'\nlicense='c'\ndisplay_height=128\nbaseline=240\nstride=56\n[animations.idle]\nfps=5\n";
+        std::fs::write(dir.join("character.toml"), text).unwrap();
+        let c = Character::load(&Source::Folder(dir.clone()), 1.0).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let mut pet = standing(Activity::Idle, &c);
+        rub(&mut pet, &c, 1.0);
+        assert_eq!(pet.activity, Activity::Happy);
+        for i in 0..200_000 {
+            if i % 50 == 0 {
+                pet.poke(&c);
+            }
+            step_near(&mut pet, &c, 0.05, &[SHELF], wandering_pointer(i));
+            assert!(pet.next_update_in(&c) > 0.0);
+        }
+    }
+
+    /// Plays the part of the platform: puts the pointer where the pet carries it, plus the user's own movement.
+    fn steal_step(pet: &mut Pet, c: &Character, pointer: &mut (f32, f32), pull: (f32, f32), busy: bool) {
+        *pointer = (pointer.0 + pull.0, pointer.1 + pull.1);
+        let world = World { area: AREA, character: c, pointer: *pointer, pointer_busy: busy, ledges: &Vec::new };
+        pet.update(STEP, &world);
+        if let Some(to) = pet.carries_pointer_to() {
+            *pointer = to;
+        }
+    }
+
+    /// A pet that has just taken the pointer at 700, 400.
+    fn thief(c: &Character) -> (Pet, (f32, f32)) {
+        let mut pet = standing(Activity::Idle, c);
+        let mut pointer = (700.0, 400.0);
+        let world = World { area: AREA, character: c, pointer, pointer_busy: false, ledges: &Vec::new };
+        pet.fly_to_pointer(&world, true, 0);
+        while pet.activity == Activity::Fly {
+            assert_eq!(pet.carries_pointer_to(), None);
+            steal_step(&mut pet, c, &mut pointer, (0.0, 0.0), false);
+        }
+        assert_eq!(pet.activity, Activity::Steal);
+        (pet, pointer)
+    }
+
+    #[test]
+    fn a_stolen_pointer_stays_in_the_beak_and_comes_back_within_three_seconds() {
+        let c = green_lovebird();
+        let (mut pet, mut pointer) = thief(&c);
+        let (start, mut steps) = (pointer, 0);
+        while pet.activity == Activity::Steal {
+            let (before, faced_left) = (pointer, pet.faces_left);
+            steal_step(&mut pet, &c, &mut pointer, (0.0, 0.0), false);
+            // It only jumps when the bird turns around, together with the beak.
+            assert!(pet.faces_left != faced_left || (pointer.0 - before.0).hypot(pointer.1 - before.1) < 20.0);
+            if pet.activity != Activity::Steal {
+                break;
+            }
+            assert!(!pet.lets_clicks_through());
+            assert_eq!(pet.animation(&c), "carry");
+            let (x, y) = c.grip.unwrap();
+            let x = if pet.faces_left { -x } else { x };
+            let off = (pointer.0 - pet.x - x).hypot(pointer.1 - pet.y - y);
+            assert!(off < 2.0, "{off} pixels from the beak after {steps} steps");
+            steps += 1;
+        }
+        assert!(steps as f32 * STEP < 3.0);
+        assert!((pointer.0 - start.0).hypot(pointer.1 - start.1) > 100.0);
+        assert_eq!(pet.carries_pointer_to(), None);
+    }
+
+    #[test]
+    fn takes_the_pointer_beak_first_from_either_side() {
+        let c = green_lovebird();
+        for (x, left) in [(300.0, false), (690.0, false), (710.0, true), (1200.0, true)] {
+            let mut pet = standing(Activity::Idle, &c);
+            pet.x = x;
+            let mut pointer = (700.0, 400.0);
+            let world = World { area: AREA, character: &c, pointer, pointer_busy: false, ledges: &Vec::new };
+            pet.fly_to_pointer(&world, true, 0);
+            while pet.activity == Activity::Fly {
+                assert_eq!(pet.faces_left, left, "from {x}");
+                steal_step(&mut pet, &c, &mut pointer, (0.0, 0.0), false);
+            }
+            assert_eq!((pet.activity, pet.faces_left), (Activity::Steal, left), "from {x}");
+        }
+    }
+
+    #[test]
+    fn shaking_pulling_or_clicking_frees_a_stolen_pointer_quickly() {
+        let c = green_lovebird();
+        for (pull, busy) in [((25.0, 0.0), false), ((-8.0, 0.0), false), ((0.0, 4.0), false), ((0.0, 0.0), true)] {
+            let (mut pet, mut pointer) = thief(&c);
+            for i in 0..45 {
+                let way = if pull.0 == 25.0 && i % 2 == 1 { -1.0 } else { 1.0 };
+                steal_step(&mut pet, &c, &mut pointer, (pull.0 * way, pull.1), busy);
+            }
+            assert_ne!(pet.activity, Activity::Steal, "{pull:?}, button {busy}");
+            assert_eq!(pet.carries_pointer_to(), None);
+        }
+    }
+
+    /// Two hours with a pointer that often moves and rests.
+    fn live_with(clingy: Clingy) -> ([f32; Activity::Ride as usize + 1], Vec<Event>) {
+        let c = green_lovebird();
+        let mut pet = Pet::new(&AREA, &c, Rng::new(404));
+        pet.clingy = clingy;
+        let mut seconds = [0.0; Activity::Ride as usize + 1];
+        for i in 0..432_000 {
+            let pointer = pet.carries_pointer_to().unwrap_or(wandering_pointer(i));
+            step_near(&mut pet, &c, STEP, &[SHELF], pointer);
+            seconds[pet.activity as usize] += STEP;
+        }
+        (seconds, pet.take_events())
+    }
+
+    #[test]
+    fn clingy_levels_do_what_they_promise() {
+        let count = |events: &[Event]| {
+            let sum = |test: fn(&Event) -> bool| events.iter().filter(|e| test(e)).count();
+            [
+                sum(|e| matches!(e, Event::Feather { .. })),
+                sum(|e| matches!(e, Event::Note { .. })),
+            ]
+        };
+        let (off, off_events) = live_with(Clingy::Off);
+        let (mild, mild_events) = live_with(Clingy::Mild);
+        let (needy, needy_events) = live_with(Clingy::Needy);
+        for a in [Activity::Follow, Activity::Ride, Activity::Steal, Activity::Note] {
+            assert_eq!(off[a as usize], 0.0, "{a:?}");
+        }
+        assert_eq!(count(&off_events), [0, 0]);
+        assert_eq!(mild[Activity::Steal as usize], 0.0);
+        assert!(needy[Activity::Steal as usize] > 5.0, "stole for {} s", needy[Activity::Steal as usize]);
+        let (mild, needy) = (count(&mild_events), count(&needy_events));
+        assert!(mild.iter().all(|&n| n > 0) && mild.iter().zip(&needy).all(|(m, n)| m < n), "{mild:?} {needy:?}");
+        assert!(mild[1] <= 40 && needy[1] <= 120, "too many notes: {mild:?} {needy:?}");
+    }
+
+    #[test]
+    fn it_sings_one_phrase_per_second_and_is_silent_when_asleep() {
+        let c = green_lovebird();
+        let mut pet = standing(Activity::Idle, &c);
+        pet.perform(Activity::Sing, 4.0, &c);
+        while pet.activity == Activity::Sing {
+            step(&mut pet, &c, STEP, &[]);
+        }
+        let songs = pet.take_events().into_iter().filter(|e| matches!(e, Event::Sound("sing", _))).count();
+        assert_eq!(songs, 4);
+        let mut pet = standing(Activity::Sleep, &c);
+        for _ in 0..1000 {
+            step(&mut pet, &c, STEP, &[]);
+        }
+        assert_eq!(pet.take_events(), []);
+    }
+
+    #[test]
+    fn a_paused_pet_naps_until_resumed_but_can_still_be_petted() {
+        let c = green_lovebird();
+        let mut pet = standing(Activity::Walk, &c);
+        pet.set_paused(true);
+        for _ in 0..60_000 {
+            step_near(&mut pet, &c, STEP, &[], (700.0, 400.0));
+        }
+        assert_eq!((pet.activity, pet.x), (Activity::Sleep, 500.0));
+        rub(&mut pet, &c, 1.0);
+        assert_eq!(pet.activity, Activity::Happy);
+        for _ in 0..900 {
+            step(&mut pet, &c, STEP, &[]);
+        }
+        assert_eq!(pet.activity, Activity::Sleep);
+        pet.set_paused(false);
+        for _ in 0..60 {
+            step(&mut pet, &c, STEP, &[]);
+        }
+        assert_ne!(pet.activity, Activity::Sleep);
+    }
+
+    #[test]
+    fn letting_go_of_the_pointer_ends_rides_and_thefts() {
+        let c = green_lovebird();
+        let mut rider = riding(&c);
+        rider.let_go_of_pointer();
+        let (mut thief, _) = thief(&c);
+        thief.let_go_of_pointer();
+        for pet in [rider, thief] {
+            assert_eq!((pet.activity, pet.carries_pointer_to()), (Activity::Fall, None));
+        }
+    }
+
+    #[test]
+    fn still_notices_windows_after_a_month_without_a_restart() {
+        let c = green_lovebird();
+        let mut pet = perched(11);
+        pet.clock = 30.0 * 86_400.0;
+        pet.next_ledge_check = pet.clock;
+        for _ in 0..20 {
+            step(&mut pet, &c, STEP, &[SHELF]);
+        }
+        for _ in 0..15 {
+            step(&mut pet, &c, STEP, &[]);
+        }
+        assert_eq!(pet.activity, Activity::Fall);
+    }
+}
