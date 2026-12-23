@@ -41,6 +41,10 @@ sequence = [0, 1, 2, 3, 0, 1, 2, 3, 4, 0, 1, 2, 3, 0, 5, 6, 6, 6, 6, 5, 0, 1, 2,
 [animations.walk]
 fps = 14
 
+# Running to grab the mouse pointer, with an open beak.
+[animations.chase]
+fps = 28
+
 # One full cycle is one hop.
 [animations.hop]
 fps = 10

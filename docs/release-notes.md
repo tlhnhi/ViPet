@@ -4,6 +4,7 @@ A small lovebird that lives on your Windows desktop. Free, open source, no accou
 
 - `ViPet-masked-lovebird.exe`: blue, with a black head and white chest
 - `ViPet-green-lovebird.exe`: green, with a peach face
+- `ViPet-euwing-lovebird.exe`: light blue, with a yellow head and chest and blue wings
 
 Only one bird runs at a time. ViPet needs 64-bit Windows 10 (1803 or later) or Windows 11.
 

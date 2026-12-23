@@ -1,4 +1,6 @@
 /target
 /dist
 /art-preview
-.claude/settings.local.json
+/.claude/
+/CLAUDE.md
+/CLAUDE.local.md

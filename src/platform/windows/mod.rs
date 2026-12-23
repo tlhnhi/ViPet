@@ -7,7 +7,7 @@ mod props;
 mod settings_window;
 mod sound;
 
-use crate::behavior::{Event, Pet, Rng, World};
+use crate::behavior::{Activity, Event, Pet, Rng, World};
 use crate::character::{self, BUILT_IN_ID, Character, Result, Source};
 use crate::settings::{Clingy, Settings};
 use canvas::Canvas;
@@ -129,6 +129,9 @@ fn wait(timer: HANDLE, seconds: f32) {
     }
 }
 
+/// Animation, frame, faces left, catches all clicks, and the columns that are cut off.
+type Look = (&'static str, usize, bool, bool, (i32, i32));
+
 struct App {
     hwnd: HWND,
     /// Holds one folder per character that the user added. May not exist.
@@ -151,7 +154,7 @@ struct App {
     hidden: bool,
     next_fullscreen_check: Instant,
     /// The picture and the place that are on the screen now.
-    drawn: Option<(&'static str, usize, bool, bool)>,
+    drawn: Option<Look>,
     shown: Option<(i32, i32)>,
 }
 
@@ -258,6 +261,7 @@ impl App {
                 continue;
             }
             self.update_pet(dt, released)?;
+            self.props.pull_note(self.pet.pulls_note(&self.character));
             self.props.update(dt, self.layout.scale)?;
             self.handle_events()?;
             self.show_pet()?;
@@ -284,7 +288,11 @@ impl App {
                         self.press = Some((at, (self.pet.x - at.x as f32, self.pet.y - at.y as f32)));
                         SetCapture(self.hwnd);
                     }
-                    WM_LBUTTONDOWN => self.props.dismiss(message.hwnd),
+                    WM_LBUTTONDOWN => {
+                        if self.props.dismiss(message.hwnd) {
+                            self.pet.drop_note();
+                        }
+                    }
                     WM_LBUTTONUP if message.hwnd == self.hwnd => {
                         released = true;
                         ReleaseCapture();
@@ -359,6 +367,7 @@ impl App {
             window.describe(self.settings.clingy);
             if self.settings.clingy == Clingy::Off {
                 self.pet.let_go_of_pointer();
+                self.pet.drop_note();
                 self.props.clear();
             }
         }
@@ -417,6 +426,7 @@ impl App {
         self.hidden = hide;
         if hide {
             self.pet.let_go_of_pointer();
+            self.pet.drop_note();
             self.props.clear();
             self.player.stop();
             unsafe { ShowWindow(self.hwnd, SW_HIDE) };
@@ -460,7 +470,13 @@ impl App {
         if layout_changed && self.pet.is_held() {
             notify(LAYOUT_CHANGED); // While held, the pet keeps its size even over another monitor.
         } else if layout_changed {
-            let middle = POINT { x: self.pet.x as i32, y: self.pet.y as i32 - self.character.height / 4 };
+            // A pet that gets a note from beyond the side still belongs to this monitor.
+            let x = if self.pet.is_fetching() {
+                self.pet.x.clamp(self.layout.area.left, self.layout.area.right - 1.0)
+            } else {
+                self.pet.x
+            };
+            let middle = POINT { x: x as i32, y: self.pet.y as i32 - self.character.height / 4 };
             let scale = self.layout.scale;
             self.layout = read_layout(middle)?;
             if self.layout.scale != scale {
@@ -481,13 +497,14 @@ impl App {
                         self.props.feather(image, x, y, area.ground)?;
                     }
                 }
-                Event::Note { x, faces_left, text } if !self.props.has_note() => {
+                Event::Note { text } => {
                     let notes = &self.character.notes;
-                    if let Some(text) = notes.get((text * notes.len() as f32) as usize) {
-                        self.props.note(text, x, faces_left, &area, scale)?;
+                    if let Some(text) = notes.get((text * notes.len() as f32) as usize)
+                        && let Some(pull) = self.pet.pulls_note(&self.character)
+                    {
+                        self.props.note(text, pull, area, scale)?;
                     }
                 }
-                Event::Note { .. } => {}
             }
         }
         Ok(())
@@ -510,26 +527,31 @@ impl App {
         }
         let name = self.pet.animation(&self.character);
         let animation = self.character.animation(name);
-        let frame = animation.sequence[animation.step_at(self.pet.elapsed)];
+        let mut step = animation.step_at(self.pet.elapsed);
+        if self.pet.activity == Activity::Drag {
+            step = animation.sequence.len() - 1 - step; // It walks backwards.
+        }
+        let frame = animation.sequence[step];
         // The pointer is at the tip of the beak then, where a click could easily miss the bird.
         let catches_all = self.pet.carries_pointer_to().is_some();
-        let look = (name, frame, self.pet.faces_left, catches_all);
         let position = (
             self.pet.x.round() as i32 - self.character.width / 2,
             self.pet.feet(&self.character).round() as i32 - self.character.baseline,
         );
+        let cut = if self.pet.is_fetching() { self.canvas.past_sides(position.0, &self.layout.area) } else { (0, 0) };
+        let look = (name, frame, self.pet.faces_left, catches_all, cut);
         if self.drawn != Some(look) || self.shown.is_none() {
             self.canvas.draw(&animation.frames[frame], self.pet.faces_left);
             if catches_all {
                 self.canvas.catch_all_clicks();
             }
-            self.canvas.present(self.hwnd, position.0, position.1, 255)?;
+            self.canvas.present(self.hwnd, position.0, position.1, 255, cut)?;
             if self.shown.is_none() {
                 unsafe { ShowWindow(self.hwnd, SW_SHOWNOACTIVATE) };
             }
         } else if self.shown != Some(position) {
             // Same picture, new place: moving the window is cheaper than redrawing it.
-            move_window(self.hwnd, position.0, position.1);
+            move_window(self.hwnd, position.0 + cut.0, position.1);
         }
         self.drawn = Some(look);
         self.shown = Some(position);

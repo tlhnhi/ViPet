@@ -312,6 +312,9 @@ fn resize(rgba: &[u8], w: usize, h: usize, width: usize, height: usize) -> Image
 mod tests {
     use super::*;
 
+    /// The birds of every release. Unlike other characters, they must have everything.
+    const RELEASED: [&str; 3] = ["euwing-lovebird", "green-lovebird", "masked-lovebird"];
+
     fn project_characters() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("characters")
     }
@@ -325,11 +328,11 @@ mod tests {
     }
 
     #[test]
-    fn bundled_characters_load_with_every_state() {
-        for name in ["green-lovebird", "masked-lovebird", BUILT_IN_ID] {
+    fn released_characters_load_with_every_state() {
+        for name in RELEASED.into_iter().chain([BUILT_IN_ID]) {
             let c = bundled(name, 1.0);
             assert_eq!((c.width, c.height, c.baseline), (128, 128, 120), "{name}");
-            for state in ["idle", "walk", "hop", "sleep", "fly", "carry", "fall", "held", "happy", "surprised", "annoyed", "look_up", "preen", "sing", "play"] {
+            for state in ["idle", "walk", "chase", "hop", "sleep", "fly", "carry", "fall", "held", "happy", "surprised", "annoyed", "look_up", "preen", "sing", "play"] {
                 assert!(c.has(state), "{name} is missing {state}");
             }
             assert!(c.walk_speed > 0.0, "{name}");
@@ -342,6 +345,15 @@ mod tests {
             assert!(c.feather.is_some() && c.notes.len() > 5, "{name}");
             for sound in SOUNDS {
                 assert!(c.sounds.contains_key(sound), "{name} has no {sound} sound");
+            }
+        }
+    }
+
+    #[test]
+    fn every_character_in_the_project_loads() {
+        for (id, _) in list(&project_characters()) {
+            if let Err(problem) = Character::load(&Source::new(&project_characters(), &id), 1.0) {
+                panic!("{problem}");
             }
         }
     }
@@ -362,8 +374,11 @@ mod tests {
     #[test]
     fn built_in_character_is_listed_before_the_added_ones() {
         let found = list(&project_characters());
-        let ids: Vec<_> = found.iter().map(|(id, _)| id.as_str()).collect();
-        assert_eq!(ids, [BUILT_IN_ID, "green-lovebird", "masked-lovebird"]);
+        assert_eq!(found[0].0, BUILT_IN_ID);
+        for name in RELEASED {
+            assert!(found[1..].iter().any(|(id, _)| id == name), "{name} is not listed");
+        }
+        assert!(found[1..].is_sorted_by_key(|(_, title)| title));
         assert_eq!(list(Path::new("no-such-folder")), found[..1]);
     }
 

@@ -2,7 +2,7 @@
 
 ![A cartoon lovebird walking, singing, playing with a ball, showing hearts, and sleeping](assets/banner.png)
 
-A small lovebird that lives on your Windows desktop, in blue or green. It walks and hops along your taskbar, flies around, perches on your windows, sings, plays with its ball, and takes naps. It also likes attention, and you choose how much.
+A small lovebird that lives on your Windows desktop, in blue, green, or yellow and blue. It walks and hops along your taskbar, flies around, perches on your windows, sings, plays with its ball, and takes naps. It also likes attention, and you choose how much.
 
 ViPet is free and open source. It has no account, ads, or tracking, and it never uses the internet.
 
@@ -13,6 +13,7 @@ ViPet is one file. There is nothing to install. You need 64-bit Windows 10 (vers
 1. Open the [latest release](../../releases/latest) and download the bird you like:
    - `ViPet-masked-lovebird.exe`: blue, with a black head and white chest
    - `ViPet-green-lovebird.exe`: green, with a peach face
+   - `ViPet-euwing-lovebird.exe`: light blue, with a yellow head and chest and blue wings
 2. Put it anywhere you like and double-click it.
 3. If Windows says it **protected your PC**, choose **More info**, then **Run anyway**. Windows shows this for new programs without a paid signing certificate. To check your download first, run `Get-FileHash` and the file name in PowerShell, for example `Get-FileHash ViPet-green-lovebird.exe`, and compare the result with `SHA256SUMS.txt` on the release page.
 
@@ -32,6 +33,8 @@ A paused bird takes a nap where it is until you turn **Pause** off.
 
 The bird also watches your pointer when it is close.
 
+When you move the pointer to the taskbar, the bird often runs at it with an open beak. Move the pointer away or click, and it stops. If it catches the pointer, it flies off with it for up to three seconds. It does not do this from the top of a window, during a nap, or with **Clingy** set to Off.
+
 Clicks on the empty space around the bird go through to whatever is behind it.
 
 ## Settings
@@ -43,8 +46,8 @@ The settings open when you start ViPet. While it is running, right-click the bir
 | Level | What it does |
 |---|---|
 | Off | Lives its own life. It reacts when you pet, click, or pick it up, but never touches your pointer and leaves nothing on the screen |
-| Mild (default) | Sometimes follows your pointer or lands on it. Leaves feathers, and now and then a note. They fade away by themselves |
-| Needy | All of that more often, and it sometimes flies off with your pointer in its beak, for up to three seconds |
+| Mild (default) | Sometimes follows your pointer or lands on it, and often tries to grab it near the taskbar. Loses feathers, and now and then drags in a note from the side of the screen. They fade away by themselves |
+| Needy | All of that more often, and it sometimes comes to take your pointer from anywhere on its screen |
 
 **To get your pointer back,** shake the mouse, keep pulling, or click. A click while the bird has your pointer only touches the bird, never what is behind it.
 
@@ -54,7 +57,7 @@ You can also set the volume, mute the sound, let ViPet stay visible during fulls
 
 **I started it a second time and got only the settings.** Only one ViPet runs at a time, so starting it again opens the settings of the bird you already have.
 
-**How do I switch to the other bird?** Quit ViPet, then start the other file. Only one bird runs at a time, and both use the same settings. To have the new bird start with Windows, turn on **Start ViPet with Windows** in its settings; it then replaces the other one.
+**How do I switch to another bird?** Quit ViPet, then start the other bird's file. Only one bird runs at a time, and they all use the same settings. To have the new bird start with Windows, turn on **Start ViPet with Windows** in its settings; it then replaces the previous one.
 
 **The bird is sitting on my pointer. Can I still click?** Yes, your clicks go straight through it. It leaves within about eight seconds, or right away if you jerk the mouse.
 
@@ -97,9 +100,22 @@ characters/
 - Draw the character facing **right**. ViPet mirrors it for left.
 - Keep the feet at the same height in every standing frame, and set that height as `baseline`.
 
-The animations ViPet knows are `idle`, `walk`, `hop`, `fly`, `carry` (flying off with the pointer), `fall`, `held`, `sleep`, `preen`, `sing`, `play`, `happy` (petted), `surprised` (clicked), `annoyed` (clicked too often), and `look_up` (watching the pointer). Your character skips or simplifies anything you leave out.
+The animations ViPet knows are `idle`, `walk`, `hop`, `fly`, `carry` (flying off with the pointer), `chase` (running to grab the pointer), `fall`, `held`, `sleep`, `preen`, `sing`, `play`, `happy` (petted), `surprised` (clicked), `annoyed` (clicked too often), and `look_up` (watching the pointer). Your character skips or simplifies anything you leave out. To leave an animation out, also delete its `[animations.…]` part from `character.toml`; otherwise the character does not load.
 
 Start from a copy of [characters/green-lovebird](characters/green-lovebird): its `character.toml` explains every setting and holds the texts of the notes. Your character appears the next time you open Settings. For a quick test, start the program with the folder name after it.
+
+### Build your own program
+
+You can also build a ViPet program with your character inside, without changing any code. You need the tools listed under [For developers](#for-developers).
+
+1. Get the source code of ViPet and put your character's folder in its `characters` folder, for example `characters/my-bird`.
+2. If you want your own program icon, add an `icon.ico` to that folder. Without one, the icon is made from `idle/00.png`.
+3. In the ViPet folder, run this. It empties the `dist` folder first:
+   ```
+   powershell -ExecutionPolicy Bypass -File tools\package.ps1 -Characters my-bird
+   ```
+
+Your program is `dist\ViPet-my-bird.exe`. If you share it, share the `LICENSES.txt` beside it too, and make sure you have the right to share the artwork and sounds. Say that you made it: the only official ViPet programs are the ones on this project's [releases page](../../releases).
 
 ## For developers
 
@@ -108,7 +124,7 @@ You need [Rust](https://rustup.rs) and the Visual Studio C++ build tools with th
 | Command | What it does |
 |---|---|
 | `cargo test` | Runs the tests |
-| `cargo run --release -p artgen` | Redraws both lovebirds, their icons, and the picture above, and remakes the sounds, **overwriting** those files |
+| `cargo run --release -p artgen` | Redraws all the lovebirds, their icons, and the picture above, and remakes the sounds, **overwriting** those files |
 | `powershell -ExecutionPolicy Bypass -File tools\measure.ps1` | Measures memory and CPU |
 | `powershell -ExecutionPolicy Bypass -File tools\package.ps1` | Builds the files for a release into `dist` |
 

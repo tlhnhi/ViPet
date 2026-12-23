@@ -1,6 +1,6 @@
 # Builds what a release needs into dist\: one program per character, license texts and checksums.
 # Usage: powershell -ExecutionPolicy Bypass -File tools\package.ps1 [-Characters masked-lovebird]
-param([string[]]$Characters = @('masked-lovebird', 'green-lovebird'))
+param([string[]]$Characters = @('masked-lovebird', 'green-lovebird', 'euwing-lovebird'))
 $ErrorActionPreference = 'Stop'
 $Characters = $Characters -split ',' # With -File, a list arrives as one text.
 $root = Split-Path $PSScriptRoot

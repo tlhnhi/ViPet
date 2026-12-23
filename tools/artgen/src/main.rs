@@ -27,6 +27,8 @@ struct Look {
     belly: u32,
     /// A bib over the upper chest, for birds that have one.
     chest: Option<u32>,
+    /// The bib fades into the belly instead of ending at an edge.
+    chest_fades: bool,
     wing: u32,
     wing_tip: u32,
     rump: u32,
@@ -50,6 +52,7 @@ const GREEN: Look = Look {
     body: 0x5DBB4B,
     belly: 0x86D368,
     chest: None,
+    chest_fades: false,
     wing: 0x3C9444,
     wing_tip: 0x2B7341,
     rump: 0x3FA3DC,
@@ -70,6 +73,7 @@ const BLUE_MASKED: Look = Look {
     body: 0x6DB9DB,
     belly: 0x8FD0E8,
     chest: Some(0xF7F8FA),
+    chest_fades: false,
     wing: 0x2380B0,
     wing_tip: 0x1D4F70,
     rump: 0x6480D0,
@@ -85,9 +89,30 @@ const BLUE_MASKED: Look = Look {
     foot_far: 0x83838F,
 };
 
+/// Parblue euwing lovebird: yellow head and chest, light blue belly and blue wings.
+const EUWING: Look = Look {
+    body: 0x7CC4E4,
+    belly: 0xA6DCF0,
+    chest: Some(0xFFDB52),
+    chest_fades: true,
+    wing: 0x3E8FD0,
+    wing_tip: 0x24508F,
+    rump: 0x5A86DC,
+    tail: [0x24508F, 0xA6DCF0, 0x3E8FD0],
+    head: 0xFFD84A,
+    face: 0xFFE27A,
+    forehead: 0xFFAE3B,
+    eye: (12.5, 7.0),
+    eyelid: INK,
+    beak: 0xF5793A,
+    beak_dark: 0xD0562A,
+    foot: 0xA3A3AF,
+    foot_far: 0x83838F,
+};
+
 /// Folder name, look and voice pitch of every character this tool draws.
-const CHARACTERS: [(&str, Look, f32); 2] =
-    [("green-lovebird", GREEN, 1.0), ("masked-lovebird", BLUE_MASKED, 0.86)];
+const CHARACTERS: [(&str, Look, f32); 3] =
+    [("green-lovebird", GREEN, 1.0), ("masked-lovebird", BLUE_MASKED, 0.86), ("euwing-lovebird", EUWING, 0.86)];
 
 #[derive(Clone, Copy)]
 enum Eye {
@@ -137,6 +162,8 @@ struct Pose {
     looks_back: bool,
     eye: Eye,
     beak_open: f32,
+    /// Opens both halves of the beak wide, from 0.0 to 1.0. Use it instead of `beak_open`.
+    gape: f32,
     wings: Wings,
     tail: f32,
     near_foot: Foot,
@@ -155,6 +182,7 @@ const STAND: Pose = Pose {
     looks_back: false,
     eye: Eye::Open,
     beak_open: 0.0,
+    gape: 0.0,
     wings: Wings::Folded(0.0),
     tail: 0.0,
     near_foot: Foot { dx: 0.0, lift: 0.0 },
@@ -168,6 +196,17 @@ fn paint(rgb: u32) -> Paint<'static> {
     p.set_color_rgba8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, 255);
     p.anti_alias = true;
     p
+}
+
+/// A color that is solid up to `from` and gone at `to`.
+fn fade(rgb: u32, from: (f32, f32), to: (f32, f32)) -> Paint<'static> {
+    let (r, g, b) = ((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
+    let stops = vec![
+        GradientStop::new(0.0, Color::from_rgba8(r, g, b, 255)),
+        GradientStop::new(1.0, Color::from_rgba8(r, g, b, 0)),
+    ];
+    let shader = LinearGradient::new(from.into(), to.into(), stops, SpreadMode::Pad, Transform::identity()).unwrap();
+    Paint { shader, anti_alias: true, ..Paint::default() }
 }
 
 fn path(build: impl FnOnce(&mut PathBuilder)) -> Path {
@@ -203,10 +242,14 @@ impl Artist<'_> {
     }
 
     fn fill_inside(&mut self, p: &Path, color: u32, t: Transform, clip: &Path) {
+        self.paint_inside(p, &paint(color), t, clip);
+    }
+
+    fn paint_inside(&mut self, p: &Path, paint: &Paint, t: Transform, clip: &Path) {
         let t = t.post_concat(self.view);
         let mut mask = Mask::new(self.pix.width(), self.pix.height()).unwrap();
         mask.fill_path(clip, FillRule::Winding, true, t);
-        self.pix.fill_path(p, &paint(color), FillRule::Winding, t, Some(&mask));
+        self.pix.fill_path(p, paint, FillRule::Winding, t, Some(&mask));
     }
 
     fn line(&mut self, p: &Path, color: u32, width: f32, t: Transform) {
@@ -337,13 +380,28 @@ impl Artist<'_> {
             b.quad_to(32.0, 22.0, 24.0, 15.0);
             b.close();
         });
-        self.fill(&jaw, self.look.beak_dark, t.pre_concat(Transform::from_rotate_at(pose.beak_open * 24.0, 24.0, 8.0)));
+        let (mut upper_t, mut jaw_t) = (t, t.pre_concat(Transform::from_rotate_at(pose.beak_open * 24.0, 24.0, 8.0)));
+        if pose.gape > 0.0 {
+            let g = pose.gape;
+            upper_t = t.pre_concat(Transform::from_rotate_at(-26.0 * g, 26.0, 0.0));
+            // Longer than the closed jaw, which would disappear behind the face.
+            jaw_t = t.pre_translate(24.0, 8.0).pre_rotate(20.0 * g).pre_scale(1.0 + 0.7 * g, 1.0 + 0.2 * g).pre_translate(-24.0, -8.0);
+            let mouth = path(|b| {
+                b.move_to(24.0, -6.0);
+                b.line_to(38.0 + 3.0 * g, 4.0 - 6.0 * g);
+                b.line_to(38.0 + 3.0 * g, 12.0 + 8.0 * g);
+                b.line_to(24.0, 14.0);
+                b.close();
+            });
+            self.fill(&mouth, 0x8E3B46, t);
+        }
+        self.fill(&jaw, self.look.beak_dark, jaw_t);
         self.fill(&path(|b| {
             b.move_to(26.0, -11.0);
             b.cubic_to(44.0, -14.0, 55.0, 0.0, 47.0, 21.0);
             b.cubic_to(43.0, 11.0, 36.0, 10.0, 26.0, 11.0);
             b.close();
-        }), self.look.beak, t);
+        }), self.look.beak, upper_t);
         self.fill(&skull, self.look.head, t);
         self.fill_inside(&oval(17.0, 9.0, 29.0, 32.0), self.look.face, t, &skull);
         self.fill_inside(&oval(27.0, -22.0, 27.0, 18.0), self.look.forehead, t, &skull);
@@ -419,7 +477,12 @@ fn draw_on(pix: Pixmap, view: Transform, look: &Look, pose: &Pose) -> Pixmap {
     a.fill(&torso, look.body, body_t);
     a.fill_inside(&oval(22.0, 34.0, 52.0, 32.0), look.belly, body_t, &torso);
     if let Some(chest) = look.chest {
-        a.fill_inside(&oval(42.0, 10.0, 36.0, 44.0), chest, body_t, &torso);
+        if look.chest_fades {
+            let bib = fade(chest, (33.0, 11.0), (13.0, 36.0));
+            a.paint_inside(&oval(42.0, 10.0, 44.0, 48.0), &bib, body_t, &torso);
+        } else {
+            a.fill_inside(&oval(42.0, 10.0, 36.0, 44.0), chest, body_t, &torso);
+        }
     }
     a.fill_inside(&oval(-46.0, -8.0, 20.0, 19.0), look.rump, body_t, &torso);
 
@@ -484,6 +547,34 @@ fn animations() -> Vec<(&'static str, Vec<Pose>)> {
             tilt: -36.0 + 2.5 * (t * TAU).sin(),
             head: (30.0 + 3.0 * (t * 2.0 * TAU).sin(), -48.0),
             tail: 4.0 * (t * TAU).sin(),
+            near_foot: foot(t),
+            far_foot: foot(t + 0.5),
+            ..STAND
+        }
+    });
+
+    // Runs at the mouse pointer, leaning forward with a snapping beak.
+    let chase = frames(8, |t| {
+        // Longer steps than in the walk; in between, both feet are off the ground.
+        let foot = |p: f32| {
+            let p = p.rem_euclid(1.0);
+            if p < 0.35 {
+                Foot { dx: 20.0 - 40.0 * p / 0.35, lift: 0.0 }
+            } else {
+                let q = (p - 0.35) / 0.65;
+                Foot { dx: -20.0 + 40.0 * q, lift: 20.0 * (q * PI).sin() }
+            }
+        };
+        let bob = (t * 2.0 * TAU).cos();
+        Pose {
+            body: (108.0, 178.0 + 3.0 * bob),
+            tilt: -14.0,
+            head: (47.0, -26.0 + 2.0 * bob),
+            head_turn: -8.0,
+            eye: Eye::Wide,
+            gape: 0.75 + 0.25 * bob,
+            wings: Wings::Folded(30.0 + 14.0 * bob),
+            tail: 6.0 * (t * TAU).sin(),
             near_foot: foot(t),
             far_foot: foot(t + 0.5),
             ..STAND
@@ -697,7 +788,7 @@ fn animations() -> Vec<(&'static str, Vec<Pose>)> {
         .map(|eye| Pose { tilt: -48.0, head: (18.0, -52.0), head_turn: -30.0, eye, ..STAND })
         .to_vec();
 
-    vec![("idle", idle), ("walk", walk), ("hop", hop), ("fly", fly), ("carry", carry), ("fall", fall),
+    vec![("idle", idle), ("walk", walk), ("chase", chase), ("hop", hop), ("fly", fly), ("carry", carry), ("fall", fall),
         ("sleep", sleep), ("held", held), ("happy", happy),
         ("preen", preen), ("sing", sing), ("play", play), ("surprised", surprised), ("annoyed", annoyed),
         ("look_up", look_up)]

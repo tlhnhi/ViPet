@@ -9,9 +9,10 @@ use std::{fs, path::Path};
 pub enum Clingy {
     /// Never touches the pointer and leaves nothing on the screen.
     Off,
+    /// Takes the pointer only when it catches it near the taskbar.
     #[default]
     Mild,
-    /// Also runs off with the pointer.
+    /// Also flies to the pointer to take it.
     Needy,
 }
 
@@ -29,7 +30,7 @@ impl Clingy {
     pub fn description(self) -> &'static str {
         match self {
             Self::Off => "Lives its own life. Never touches your pointer and leaves nothing on the screen.",
-            Self::Mild => "Follows your pointer and leaves feathers and the odd note.",
+            Self::Mild => "Follows your pointer, grabs it near the taskbar, and leaves feathers and the odd note.",
             Self::Needy => "Can't get enough of you. May run off with your pointer: shake the mouse to get it back.",
         }
     }

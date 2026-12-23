@@ -2,6 +2,7 @@
 
 use super::last_error;
 use crate::character::{Image, Result};
+use crate::scenery::Area;
 use std::{mem, ptr};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
@@ -79,11 +80,20 @@ impl Canvas {
         }
     }
 
-    /// Shows the picture in a layered window. `opacity` is 0 to 255.
-    pub fn present(&self, hwnd: HWND, x: i32, y: i32, opacity: u8) -> Result<()> {
-        let at = POINT { x, y };
-        let size = SIZE { cx: self.width, cy: self.height };
-        let origin = POINT { x: 0, y: 0 };
+    /// How many columns of the picture at `x` are past the left and the right side of `area`.
+    pub fn past_sides(&self, x: i32, area: &Area) -> (i32, i32) {
+        let (left, right) = (area.left as i32 - x, x + self.width - area.right as i32);
+        (left.clamp(0, self.width), right.clamp(0, self.width))
+    }
+
+    /// Shows the picture in a layered window, without the columns that `cut` leaves out on
+    /// the left and the right. `opacity` is 0 to 255.
+    pub fn present(&self, hwnd: HWND, x: i32, y: i32, opacity: u8, cut: (i32, i32)) -> Result<()> {
+        // A window cannot be empty, so one with nothing to show becomes invisible.
+        let (cut, opacity) = if cut.0 + cut.1 < self.width { (cut, opacity) } else { ((0, 0), 0) };
+        let at = POINT { x: x + cut.0, y };
+        let size = SIZE { cx: self.width - cut.0 - cut.1, cy: self.height };
+        let origin = POINT { x: cut.0, y: 0 };
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
             BlendFlags: 0,

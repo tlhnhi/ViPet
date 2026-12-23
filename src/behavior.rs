@@ -54,6 +54,31 @@ const STRUGGLE_DISTANCE: f32 = 110.0;
 const STRUGGLE_FADE: f32 = 60.0;
 const SECONDS_BETWEEN_THEFTS: f64 = 90.0;
 
+/// A pointer this far above the ground is at the taskbar. Higher up, it may be there to pet the pet.
+const TASKBAR_REACH: f32 = 45.0;
+/// How far below the ground the taskbar goes at most.
+const TASKBAR_HEIGHT: f32 = 60.0;
+/// It is still there until it goes this far up, so that a hand that trembles does not count as a new visit.
+const TASKBAR_LEAVE: f32 = 85.0;
+/// The chance that the pet wants to grab a pointer that comes to the taskbar.
+const TEMPTATION: f32 = 0.8;
+/// Closer than this, the user probably wants to pet or click the pet, so it does not start to run.
+const CHASE_START: f32 = 100.0;
+const RUN_SPEED: f32 = 220.0;
+/// The pet gives up when the pointer gets this much further away than it has been.
+const CHASE_ESCAPE: f32 = 120.0;
+const LONGEST_CHASE: f32 = 10.0;
+/// Seconds without a new chase after the pet had the pointer.
+const CHASE_REST: f64 = 30.0;
+
+pub const NOTE_WIDTH: f32 = 164.0;
+/// How far in front of the pet's centre the beak holds a note, as a part of the frame width.
+const NOTE_HOLD: f32 = 0.22;
+/// The pet walks out to get a note when the side of the screen is this close, and flies otherwise.
+const WALK_OUT_DISTANCE: f32 = 260.0;
+/// Seconds out of sight while it picks up the note.
+const PICK_UP: f32 = 0.8;
+
 /// Small xorshift generator; the pet does not need a random-number crate.
 pub struct Rng(u64);
 
@@ -81,6 +106,8 @@ pub enum Activity {
     Walk,
     /// Walking towards the pointer.
     Follow,
+    /// Running at a pointer near the taskbar, to grab it with the beak.
+    Chase,
     Hop,
     Sleep,
     Preen,
@@ -89,7 +116,13 @@ pub enum Activity {
     Happy,
     Surprised,
     Annoyed,
-    /// Presenting a note it wrote.
+    /// Walking out past the side of the screen to get a note.
+    Fetch,
+    /// Walking backwards into the screen, pulling the note.
+    Drag,
+    /// Walking back into the screen without a note.
+    Return,
+    /// Presenting the note.
     Note,
     Fly,
     Fall,
@@ -106,8 +139,8 @@ pub enum Event {
     /// The name of the sound, and a number from 0.0 to 1.0 to choose a variant with.
     Sound(&'static str, f32),
     Feather { x: f32, y: f32 },
-    /// The pet stands on the ground at `x`; the number chooses the text.
-    Note { x: f32, faces_left: bool, text: f32 },
+    /// The pet starts to pull a note, see `pulls_note`. The number chooses the text.
+    Note { text: f32 },
 }
 
 
@@ -120,6 +153,8 @@ struct Flight {
     chases: Option<u32>,
     /// It means to take the pointer, not to sit on it.
     steals: bool,
+    /// It leaves the screen to get a note.
+    fetches: bool,
     arc: f32,
 }
 
@@ -160,6 +195,17 @@ impl World<'_> {
         (left + margin, (right - margin).max(left + margin))
     }
 
+    /// Distance from the pet's centre to the note it pulls.
+    fn note_hold(&self) -> f32 {
+        self.character.width as f32 * NOTE_HOLD
+    }
+
+    /// How far from the side of the screen the pet's centre is once the whole note is in the screen,
+    /// and how far it can go.
+    fn note_room(&self) -> (f32, f32) {
+        (NOTE_WIDTH * self.scale() + self.note_hold(), self.walkway(None).1 - self.area.left)
+    }
+
     /// Where the feet go when the pet sits on the pointer, if there is room for it.
     fn pointer_seat(&self) -> Option<(f32, f32)> {
         self.room_at(self.pointer.0, self.pointer.1 - RIDE_GAP * self.scale())
@@ -169,6 +215,12 @@ impl World<'_> {
     fn grip(&self, faces_left: bool) -> (f32, f32) {
         let (x, y) = self.character.grip.unwrap_or((0.0, -HUG_HEIGHT * self.scale()));
         (if faces_left { -x } else { x }, y)
+    }
+
+    /// The pointer is over this monitor, and no higher above the ground than `reach`.
+    fn pointer_is_low(&self, reach: f32) -> bool {
+        let above = (self.area.ground - self.pointer.1) / self.scale();
+        (self.area.left..self.area.right).contains(&self.pointer.0) && (-TASKBAR_HEIGHT..=reach).contains(&above)
     }
 
     /// Where the feet go when the pet takes the pointer.
@@ -216,7 +268,21 @@ pub struct Pet {
     paused: bool,
     next_sound: f32,
     last_note: f64,
+    /// The side of the screen that the note comes from.
+    note_from_left: bool,
+    /// How far from that side the pet pulls it.
+    note_pull: f32,
+    /// Past the side of the screen, at least in part, while it gets a note.
+    outside: bool,
     last_theft: f64,
+    /// When the pet last got hold of the pointer.
+    last_catch: f64,
+    /// The pointer is near the taskbar.
+    pointer_low: bool,
+    /// The pet wants to grab that pointer.
+    tempted: bool,
+    /// How close the pet has been to the pointer in this chase.
+    closest: f32,
     /// Where the stolen pointer should be, relative to the feet.
     hug: (f32, f32),
     /// Where the stolen pointer was last put.
@@ -256,7 +322,14 @@ impl Pet {
             paused: false,
             next_sound: 0.0,
             last_note: 0.0,
+            note_from_left: false,
+            note_pull: 0.0,
+            outside: false,
             last_theft: 0.0,
+            last_catch: f64::NEG_INFINITY,
+            pointer_low: false,
+            tempted: false,
+            closest: 0.0,
             hug: (0.0, 0.0),
             carried: None,
             struggle: 0.0,
@@ -270,7 +343,9 @@ impl Pet {
         match self.activity {
             Activity::Idle | Activity::Ride if self.looks_up && character.has("look_up") => "look_up",
             Activity::Idle | Activity::Ride => "idle",
-            Activity::Walk | Activity::Follow => "walk",
+            Activity::Walk | Activity::Follow | Activity::Fetch | Activity::Drag | Activity::Return => "walk",
+            Activity::Chase if character.has("chase") => "chase",
+            Activity::Chase => "walk",
             Activity::Hop if character.has("hop") => "hop",
             Activity::Hop => "walk",
             Activity::Sleep => "sleep",
@@ -318,6 +393,37 @@ impl Pet {
             || self.activity == Activity::Fly && self.flight.as_ref().is_some_and(|f| f.chases.is_some())
     }
 
+    /// It gets a note from beyond the side of the screen, so it must not show on the next monitor.
+    pub fn is_fetching(&self) -> bool {
+        matches!(self.activity, Activity::Fetch | Activity::Drag | Activity::Return)
+            || self.activity == Activity::Fly && self.flight.as_ref().is_some_and(|f| f.fetches)
+    }
+
+    /// While the pet pulls a note: where the note's near edge is, and whether the note is to the left of it.
+    pub fn pulls_note(&self, character: &Character) -> Option<(f32, bool)> {
+        let hold = character.width as f32 * NOTE_HOLD;
+        let edge = if self.note_from_left { self.x - hold } else { self.x + hold };
+        (self.activity == Activity::Drag).then_some((edge, self.note_from_left))
+    }
+
+    /// Gives up getting a note. A pet that is outside walks back in.
+    pub fn drop_note(&mut self) {
+        if matches!(self.activity, Activity::Fetch | Activity::Drag) {
+            if self.outside { self.come_back() } else { self.begin(Activity::Idle, 0.4) }
+        }
+    }
+
+    fn come_back(&mut self) {
+        self.outside = true;
+        self.faces_left = !self.note_from_left;
+        self.begin(Activity::Return, f32::INFINITY);
+    }
+
+    /// Partly or fully out of the screen, where it does not react to the mouse.
+    fn is_outside(&self) -> bool {
+        self.outside && self.is_fetching()
+    }
+
     pub fn is_held(&self) -> bool {
         self.activity == Activity::Held
     }
@@ -342,14 +448,19 @@ impl Pet {
     pub fn set_paused(&mut self, paused: bool) {
         self.paused = paused;
         self.let_go_of_pointer();
-        if self.is_standing() {
+        self.drop_note();
+        if self.is_standing() && self.activity != Activity::Return {
             self.begin(Activity::Idle, 0.4);
         }
     }
 
-    /// Stops riding, stealing or flying to the pointer.
+    /// Stops riding, stealing, chasing or flying to the pointer.
     pub fn let_go_of_pointer(&mut self) {
         self.carried = None;
+        self.tempted = false;
+        if self.activity == Activity::Chase {
+            self.begin(Activity::Idle, 0.4);
+        }
         if self.activity == Activity::Steal || self.lets_clicks_through() {
             self.flight = None;
             self.fall((0.0, 0.0));
@@ -370,7 +481,7 @@ impl Pet {
             Activity::Surprised => ("surprised", f32::INFINITY),
             Activity::Annoyed => ("annoyed", f32::INFINITY),
             Activity::Held => ("held", f32::INFINITY),
-            Activity::Note | Activity::Ride | Activity::Steal => ("chirp", f32::INFINITY),
+            Activity::Note | Activity::Ride | Activity::Steal | Activity::Chase => ("chirp", f32::INFINITY),
             _ => return,
         };
         // A little early is fine; the end of an activity must not start another phrase.
@@ -390,7 +501,7 @@ impl Pet {
 
     /// Reacts to a click.
     pub fn poke(&mut self, character: &Character) {
-        if !self.is_standing() {
+        if !self.is_standing() || self.is_outside() {
             return;
         }
         if self.clock - self.last_poke > POKE_MEMORY {
@@ -433,7 +544,7 @@ impl Pet {
 
         self.petting = (self.petting - PETTING_FADE * s * dt).max(0.0);
         let on_pet = dx.abs() < 42.0 * s && (-100.0 * s..0.0).contains(&dy);
-        if self.is_standing() && on_pet {
+        if self.is_standing() && on_pet && !self.is_outside() {
             // Capped, so that one fast sweep is not mistaken for petting.
             self.petting += moved.min(60.0 * s);
         }
@@ -455,6 +566,15 @@ impl Pet {
             self.face_pointer(s);
         }
         self.looks_up = watching && dy < -130.0 * s;
+
+        let was_low = self.pointer_low;
+        self.pointer_low = world.pointer_is_low(if was_low { TASKBAR_LEAVE } else { TASKBAR_REACH });
+        if self.pointer_low != was_low {
+            self.tempted = self.pointer_low
+                && self.clingy != Clingy::Off
+                && self.clock - self.last_catch > CHASE_REST
+                && self.rng.unit() < TEMPTATION;
+        }
     }
 
     pub fn grab(&mut self) {
@@ -514,6 +634,7 @@ impl Pet {
             Activity::Fall => self.update_fall(dt.min(0.05), world),
             Activity::Ride => self.update_ride(dt, world),
             Activity::Steal => self.update_theft(dt, world),
+            Activity::Fetch | Activity::Drag | Activity::Return => self.update_fetching(dt, world),
             _ => self.update_standing(dt, world),
         }
         self.speak(world.character);
@@ -527,7 +648,56 @@ impl Pet {
         due
     }
 
+    /// Whether the pet should run at the pointer now. Naps and reactions to the user come first.
+    fn wants_to_chase(&self, world: &World) -> bool {
+        self.tempted
+            && !self.paused
+            && self.perch.is_none()
+            && matches!(
+                self.activity,
+                Activity::Idle | Activity::Walk | Activity::Follow | Activity::Hop | Activity::Preen
+                    | Activity::Sing | Activity::Play
+            )
+            && (world.character.has("chase") || world.character.has("walk"))
+            && !world.pointer_busy
+            && self.clock - self.pointer_moved_at < POINTER_IS_FRESH
+            && (world.pointer.0 - self.x).abs() > CHASE_START * world.scale()
+    }
+
+    fn update_chase(&mut self, dt: f32, world: &World) {
+        let s = world.scale();
+        self.y = world.area.ground;
+        let distance = (world.pointer.0 - self.x).abs();
+        self.closest = self.closest.min(distance);
+        let escaped = !self.pointer_low || distance > self.closest + CHASE_ESCAPE * s;
+        if escaped || world.pointer_busy || self.elapsed >= LONGEST_CHASE {
+            return self.begin(Activity::Idle, 1.5);
+        }
+        self.faces_left = world.pointer.0 < self.x;
+        let ahead = if self.faces_left { -1.0 } else { 1.0 };
+        let (low, high) = world.walkway(None);
+        // Stops where the beak reaches the pointer, or at the side of the screen, where the head still does.
+        let missing = (distance - world.grip(false).0.max(0.0)).max(0.0);
+        let goal = (self.x + missing * ahead).clamp(low, high);
+        let run = RUN_SPEED * s * dt;
+        self.x += (goal - self.x).clamp(-run, run);
+        if self.x == goal {
+            self.begin_theft(world);
+            // Up from the taskbar at once: clicks must only hit the pet from now on.
+            self.hug.1 = self.hug.1.min(world.grip(self.faces_left).1 / 2.0);
+            self.carried = Some(((self.x + self.hug.0).round(), (self.y + self.hug.1).round()));
+        }
+    }
+
     fn update_standing(&mut self, dt: f32, world: &World) {
+        if self.wants_to_chase(world) {
+            self.tempted = false; // One try for each visit to the taskbar.
+            self.closest = f32::INFINITY;
+            self.begin(Activity::Chase, f32::INFINITY);
+        }
+        if self.activity == Activity::Chase {
+            return self.update_chase(dt, world);
+        }
         if let Some(old) = self.perch {
             if self.ledge_check_due() {
                 let edges: Vec<_> = (world.ledges)().into_iter().filter(|l| l.window == old.window).collect();
@@ -612,7 +782,11 @@ impl Pet {
             && !world.pointer_busy
             && self.clock - self.last_theft > SECONDS_BETWEEN_THEFTS
             && world.pointer_hug(world.pointer.0 < self.x).is_some();
-        let writes = self.perch.is_none() && !c.notes.is_empty() && self.clock - self.last_note > note_gap;
+        let (needed, room) = world.note_room();
+        let writes = self.perch.is_none()
+            && !c.notes.is_empty()
+            && needed <= room
+            && self.clock - self.last_note > note_gap;
         // Each number is the chance of that activity, relative to the others.
         let choices = [
             (Activity::Walk, if c.has("walk") { 26.0 } else { 0.0 }),
@@ -647,12 +821,7 @@ impl Pet {
                 self.last_theft = self.clock;
                 return self.fly_to_pointer(world, true, 0);
             }
-            Activity::Note => {
-                self.last_note = self.clock;
-                self.perform(Activity::Note, 3.0, c);
-                let text = self.rng.unit();
-                self.events.push(Event::Note { x: self.x, faces_left: self.faces_left, text });
-            }
+            Activity::Note => return self.fetch_note(world),
             Activity::Hop => {
                 let hops = self.rng.range(2.0, 7.0).floor();
                 self.begin(Activity::Hop, hops * self.hop_seconds(c));
@@ -681,6 +850,76 @@ impl Pet {
         }
         if matches!(self.activity, Activity::Walk | Activity::Hop) && self.rng.unit() < 0.45 {
             self.faces_left = !self.faces_left;
+        }
+    }
+
+    /// Leaves the screen by the nearer side to get a note.
+    fn fetch_note(&mut self, world: &World) {
+        self.note_from_left = self.x - world.area.left < world.area.right - self.x;
+        self.outside = false;
+        let out = self.out_of_sight(world);
+        if world.character.has("fly") && (out - self.x).abs() > WALK_OUT_DISTANCE * world.scale() {
+            self.take_off((out, world.area.ground), None, None, false, world);
+            if let Some(flight) = &mut self.flight {
+                flight.fetches = true;
+            }
+        } else {
+            self.faces_left = self.note_from_left;
+            self.begin(Activity::Fetch, f32::INFINITY);
+        }
+    }
+
+    /// Just past the side of the screen that the note comes from.
+    fn out_of_sight(&self, world: &World) -> f32 {
+        let half = world.character.width as f32 / 2.0;
+        if self.note_from_left { world.area.left - half } else { world.area.right + half }
+    }
+
+    fn begin_drag(&mut self, world: &World) {
+        if self.paused || self.clingy == Clingy::Off {
+            return self.come_back(); // Changed while it was on its way.
+        }
+        let (needed, room) = world.note_room();
+        self.note_pull = (needed + self.rng.range(20.0, 160.0) * world.scale()).min(room);
+        self.last_note = self.clock;
+        self.outside = true;
+        self.x = self.out_of_sight(world);
+        self.faces_left = self.note_from_left; // Towards the note, so it walks backwards.
+        self.begin(Activity::Drag, f32::INFINITY);
+        let text = self.rng.unit();
+        self.events.push(Event::Note { text });
+    }
+
+    fn update_fetching(&mut self, dt: f32, world: &World) {
+        let c = world.character;
+        self.y = world.area.ground;
+        let speed = if c.walk_speed > 0.0 { c.walk_speed } else { HOP_LENGTH * world.scale() / self.hop_seconds(c) };
+        // From here on, distances are from the side of the screen, and positive inside it.
+        let (side, inwards) = if self.note_from_left { (world.area.left, 1.0) } else { (world.area.right, -1.0) };
+        let half = c.width as f32 / 2.0;
+        let mut inside = (self.x - side) * inwards;
+        let arrived = match self.activity {
+            Activity::Fetch => {
+                inside = (inside - speed * dt).max(-half);
+                inside == -half
+            }
+            Activity::Drag if self.elapsed < PICK_UP => false,
+            Activity::Drag => {
+                inside = (inside + speed * dt).min(self.note_pull);
+                inside == self.note_pull
+            }
+            _ => {
+                inside = (inside + speed * dt).min(half);
+                inside == half
+            }
+        };
+        self.x = side + inside * inwards;
+        self.outside = inside < half;
+        match self.activity {
+            _ if !arrived => {}
+            Activity::Fetch => self.begin_drag(world),
+            Activity::Drag => self.perform(Activity::Note, 3.0, c),
+            _ => self.begin(Activity::Idle, 1.0),
         }
     }
 
@@ -743,12 +982,14 @@ impl Pet {
             perch,
             chases,
             steals,
+            fetches: false,
             arc: (distance * 0.25).min(90.0 * world.scale()),
         });
         self.begin(Activity::Fly, (distance / (FLY_SPEED * world.scale())).max(0.45));
     }
 
     fn begin_theft(&mut self, world: &World) {
+        self.last_catch = self.clock;
         self.hug = (world.pointer.0 - self.x, world.pointer.1 - self.y);
         self.carried = Some(world.pointer);
         self.struggle = 0.0;
@@ -774,7 +1015,7 @@ impl Pet {
             self.carried = Some(((self.x + self.hug.0).round(), (self.y + self.hug.1).round()));
         }
         self.flight =
-            Some(Flight { from: (self.x, self.y), to: (x, y), perch: None, chases: None, steals: true, arc: 0.0 });
+            Some(Flight { from: (self.x, self.y), to: (x, y), perch: None, chases: None, steals: true, fetches: false, arc: 0.0 });
         self.legs += 1;
         // `begin` would restart the sound.
         self.activity = Activity::Steal;
@@ -846,6 +1087,10 @@ impl Pet {
         let ceiling = (world.area.top + HEADROOM * world.scale()).min(from.1);
         self.y = self.y.max(ceiling);
 
+        if p >= 1.0 && self.is_fetching() {
+            self.flight = None;
+            return self.begin_drag(world);
+        }
         if let Some(chases) = chases {
             // Look again near the end, when the pointer's new place matters.
             if p >= 0.6 {
@@ -927,7 +1172,10 @@ impl Pet {
 
     /// How long the app may sleep before something visible can change.
     pub fn next_update_in(&self, character: &Character) -> f32 {
-        if !self.is_standing() || matches!(self.activity, Activity::Walk | Activity::Follow | Activity::Hop) {
+        if !self.is_standing()
+            || self.is_fetching()
+            || matches!(self.activity, Activity::Walk | Activity::Follow | Activity::Chase | Activity::Hop)
+        {
             return 1.0 / 60.0;
         }
         let fps = character.animation(self.animation(character)).fps;
@@ -1011,7 +1259,8 @@ mod tests {
             let mut on_window = 0.0;
             for i in 0..216_000 {
                 step_near(&mut pet, &c, STEP, &[SHELF], wandering_pointer(i));
-                assert!((64.0..=936.0).contains(&pet.x), "x is {}", pet.x);
+                let past_the_side = if pet.is_fetching() { 128.0 } else { 0.0 };
+                assert!((64.0 - past_the_side..=936.0 + past_the_side).contains(&pet.x), "x is {}", pet.x);
                 assert!((HEADROOM..=700.0).contains(&pet.y), "y is {}", pet.y);
                 seconds[pet.activity as usize] += STEP;
                 if pet.perch.is_some() {
@@ -1272,6 +1521,7 @@ mod tests {
     fn follows_the_pointer_and_stops_beside_it() {
         let c = green_lovebird();
         let mut pet = standing(Activity::Follow, &c);
+        pet.clingy = Clingy::Off; // Otherwise it might run to grab a pointer that is this low.
         for _ in 0..1200 {
             step_near(&mut pet, &c, STEP, &[], (300.0, 690.0));
             if pet.activity == Activity::Idle {
@@ -1441,6 +1691,101 @@ mod tests {
         }
     }
 
+    /// Moves the pointer to `at` until the pet runs at it. Some pets are not tempted, so it tries several.
+    fn chasing(c: &Character, at: (f32, f32)) -> Pet {
+        for seed in 1..50 {
+            let mut pet = standing(Activity::Idle, c);
+            pet.rng = Rng::new(seed * 7919);
+            step_near(&mut pet, c, STEP, &[], (at.0, 300.0));
+            step_near(&mut pet, c, STEP, &[], at);
+            if pet.activity == Activity::Chase {
+                return pet;
+            }
+        }
+        panic!("no pet runs to {at:?}");
+    }
+
+    #[test]
+    fn usually_runs_at_a_pointer_that_comes_to_the_taskbar() {
+        let c = green_lovebird();
+        let runs = |clingy: Clingy, activity: Activity, at: (f32, f32), busy: bool| {
+            let mut runs = 0;
+            for seed in 1..=1000u64 {
+                let mut pet = standing(activity, &c);
+                // The first number from a small seed is always small.
+                pet.rng = Rng::new(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+                pet.clingy = clingy;
+                for pointer in [(at.0, 300.0), at, (at.0 + 1.0, at.1)] {
+                    pet.update(STEP, &World { area: AREA, character: &c, pointer, pointer_busy: busy, ledges: &Vec::new });
+                }
+                runs += (pet.activity == Activity::Chase) as u32;
+            }
+            runs
+        };
+        for clingy in [Clingy::Mild, Clingy::Needy] {
+            for at in [(200.0, 720.0), (800.0, 690.0)] {
+                let n = runs(clingy, Activity::Idle, at, false);
+                assert!((750..=850).contains(&n), "{n} of 1000");
+            }
+        }
+        assert_eq!(runs(Clingy::Off, Activity::Idle, (200.0, 720.0), false), 0);
+        assert_eq!(runs(Clingy::Needy, Activity::Sleep, (200.0, 720.0), false), 0, "asleep");
+        assert_eq!(runs(Clingy::Needy, Activity::Idle, (200.0, 720.0), true), 0, "mouse in use");
+        assert_eq!(runs(Clingy::Needy, Activity::Idle, (200.0, 500.0), false), 0, "too high");
+        assert_eq!(runs(Clingy::Needy, Activity::Idle, (540.0, 690.0), false), 0, "about to be petted");
+    }
+
+    #[test]
+    fn a_pointer_caught_at_the_taskbar_is_carried_off() {
+        let c = green_lovebird();
+        for at in [(0.0, 740.0), (150.0, 720.0), (390.0, 660.0), (700.0, 720.0), (999.0, 755.0)] {
+            let mut pet = chasing(&c, at);
+            let mut pointer = at;
+            while pet.activity == Activity::Chase {
+                assert_eq!((pet.animation(&c), pet.faces_left), ("chase", at.0 < 500.0));
+                assert_eq!((pet.carries_pointer_to(), pointer), (None, at), "it only runs");
+                let before = pet.x;
+                steal_step(&mut pet, &c, &mut pointer, (0.0, 0.0), false);
+                assert!((pet.x - before).abs() < 5.0 && pet.clock < 5.0);
+            }
+            assert_eq!((pet.activity, pet.animation(&c)), (Activity::Steal, "carry"), "at {at:?}");
+            while pet.activity == Activity::Steal {
+                // Inside the pet's own window, so that a click cannot hit the taskbar.
+                assert!((pointer.0 - pet.x).abs() <= 64.0 && (-120.0..8.0).contains(&(pointer.1 - pet.y)), "{pointer:?}");
+                steal_step(&mut pet, &c, &mut pointer, (0.0, 0.0), false);
+            }
+            assert!((pointer.0 - at.0).hypot(pointer.1 - at.1) > 100.0);
+            // The next visit comes too soon.
+            settle(&mut pet, &c, &[]);
+            let x = if pet.x < 500.0 { 900.0 } else { 100.0 };
+            for y in [300.0, 720.0] {
+                step_near(&mut pet, &c, STEP, &[], (x, y));
+            }
+            assert!(!pet.tempted);
+        }
+    }
+
+    #[test]
+    fn stops_running_when_the_pointer_gets_away_or_is_used() {
+        let c = green_lovebird();
+        // Up from the taskbar, along it away from the pet, to another monitor, and a click.
+        for (dx, dy, busy) in [(0.0, -10.0, false), (10.0, 0.0, false), (5000.0, 0.0, false), (0.0, 0.0, true)] {
+            let mut pet = chasing(&c, (750.0, 720.0));
+            let mut pointer = (750.0, 720.0);
+            for _ in 0..25 {
+                steal_step(&mut pet, &c, &mut pointer, (dx, dy), busy);
+                assert_eq!(pet.carries_pointer_to(), None);
+            }
+            assert_eq!(pet.activity, Activity::Idle, "{dx}, {dy}, button {busy}");
+            assert!(!pet.tempted, "it tries once for each visit");
+        }
+        for stop in [Pet::let_go_of_pointer, |p: &mut Pet| p.set_paused(true)] {
+            let mut pet = chasing(&c, (750.0, 720.0));
+            stop(&mut pet);
+            assert_eq!(pet.activity, Activity::Idle);
+        }
+    }
+
     /// Two hours with a pointer that often moves and rests.
     fn live_with(clingy: Clingy) -> ([f32; Activity::Ride as usize + 1], Vec<Event>) {
         let c = green_lovebird();
@@ -1467,7 +1812,7 @@ mod tests {
         let (off, off_events) = live_with(Clingy::Off);
         let (mild, mild_events) = live_with(Clingy::Mild);
         let (needy, needy_events) = live_with(Clingy::Needy);
-        for a in [Activity::Follow, Activity::Ride, Activity::Steal, Activity::Note] {
+        for a in [Activity::Follow, Activity::Ride, Activity::Steal, Activity::Fetch, Activity::Drag, Activity::Note] {
             assert_eq!(off[a as usize], 0.0, "{a:?}");
         }
         assert_eq!(count(&off_events), [0, 0]);
@@ -1476,6 +1821,68 @@ mod tests {
         let (mild, needy) = (count(&mild_events), count(&needy_events));
         assert!(mild.iter().all(|&n| n > 0) && mild.iter().zip(&needy).all(|(m, n)| m < n), "{mild:?} {needy:?}");
         assert!(mild[1] <= 40 && needy[1] <= 120, "too many notes: {mild:?} {needy:?}");
+    }
+
+    fn fetching(c: &Character, x: f32) -> Pet {
+        let mut pet = standing(Activity::Idle, c);
+        pet.x = x;
+        pet.fetch_note(&World { area: AREA, character: c, pointer: FAR_AWAY, pointer_busy: false, ledges: &Vec::new });
+        pet
+    }
+
+    #[test]
+    fn pulls_a_note_in_from_the_nearer_side() {
+        let c = green_lovebird();
+        for (x, from_left) in [(100.0, true), (450.0, true), (550.0, false), (900.0, false)] {
+            let mut pet = fetching(&c, x);
+            while pet.pulls_note(&c).is_none() {
+                assert!(pet.is_fetching() && pet.clock < 10.0, "from {x}");
+                step(&mut pet, &c, STEP, &[]);
+            }
+            assert!(pet.take_events().iter().any(|e| matches!(e, Event::Note { .. })));
+            assert_eq!(pet.x, if from_left { -64.0 } else { 1064.0 });
+            let mut note = pet.pulls_note(&c).unwrap();
+            assert!(if from_left { note.0 <= 0.0 } else { note.0 >= 1000.0 }, "the note starts out of sight");
+            while let Some(now) = pet.pulls_note(&c) {
+                assert_eq!((now.1, pet.faces_left), (from_left, from_left), "it holds the note in its beak");
+                assert!((now.0 - note.0).abs() < 2.0, "the note jumped");
+                note = now;
+                step(&mut pet, &c, STEP, &[]);
+            }
+            assert_eq!(pet.activity, Activity::Note);
+            assert!(pet.clock < 20.0, "it took {} s", pet.clock);
+            let far_edge = if from_left { note.0 - NOTE_WIDTH } else { note.0 + NOTE_WIDTH };
+            assert!((0.0..=1000.0).contains(&far_edge), "the note ends at {far_edge}");
+        }
+    }
+
+    #[test]
+    fn a_pet_disturbed_while_it_gets_a_note_comes_back_without_jumping() {
+        let c = green_lovebird();
+        for start in [100.0, 450.0, 900.0] {
+            for wait in (0..900).step_by(20) {
+                let ways: [fn(&mut Pet, &Character); 3] = [|p, _| p.set_paused(true), |p, _| p.drop_note(), Pet::poke];
+                for disturb in ways {
+                    let mut pet = fetching(&c, start);
+                    for _ in 0..wait {
+                        step(&mut pet, &c, STEP, &[]);
+                    }
+                    disturb(&mut pet, &c);
+                    let mut last = pet.x;
+                    for _ in 0..1800 {
+                        step(&mut pet, &c, STEP, &[]);
+                        assert!((pet.x - last).abs() < 25.0, "jumped from {last} to {}", pet.x);
+                        last = pet.x;
+                        if !pet.is_fetching() {
+                            assert!((64.0..=936.0).contains(&pet.x), "{:?} at {}", pet.activity, pet.x);
+                        }
+                    }
+                    if pet.is_paused() {
+                        assert_eq!(pet.activity, Activity::Sleep, "from {start} after {wait} steps");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
