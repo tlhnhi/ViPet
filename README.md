@@ -16,7 +16,7 @@ ViPet is one file. There is nothing to install. You need 64-bit Windows 10 (vers
 2. Put it anywhere you like and double-click it.
 3. If Windows says it **protected your PC**, choose **More info**, then **Run anyway**. Windows shows this for new programs without a paid signing certificate. To check your download first, run `Get-FileHash` and the file name in PowerShell, for example `Get-FileHash ViPet-green-lovebird.exe`, and compare the result with `SHA256SUMS.txt` on the release page.
 
-The settings window opens each time you start ViPet. Close it when you are done; the bird stays.
+The settings window opens each time you start ViPet. If you do not see it, look behind your other windows. Close it when you are done; the bird stays.
 
 ## Controls
 

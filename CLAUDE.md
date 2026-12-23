@@ -15,6 +15,10 @@ A lightweight desktop pet for Windows, in native Rust. `README.md` is for users 
 - All artwork and sounds are original (CC0). Never add art without a license that allows public redistribution.
 - The current lovebird art stays for now. The owner plans to add their own character designs much later.
 
+## Known problems
+
+- After a double-click on the program, Settings can open behind other windows instead of in front (seen by the owner in 1.0.0). A second start then looks as if nothing happened.
+
 ## Ideas for later versions
 
 Feeding, mood, several pets at once, importing characters inside the app, macOS, Linux.
