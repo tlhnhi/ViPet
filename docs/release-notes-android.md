@@ -11,6 +11,8 @@ A small lovebird that walks, flies, sings and naps on top of your other apps. Fr
 2. Open **ViPet** and give it permission to **display over other apps**. Then go back to ViPet.
 3. Tap the bird, rub it, or hold your finger on it to pick it up.
 
+**New in this version:** it flies about twice as often, and in wide loops up the screen while the phone is upright. Installing it over the first test version keeps your settings.
+
 Pause, mute or quit in the notification or in the app. Installing the other bird replaces the first one.
 
 **Not in this version:** notes, feathers, more settings, starting with the phone, and hiding during fullscreen videos. The bird's window also catches taps right around it.

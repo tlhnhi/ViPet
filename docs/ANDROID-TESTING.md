@@ -1,6 +1,6 @@
 # Testing ViPet on an Android phone
 
-For test version **0.1.0-alpha.1**. You need only the phone: everything is downloaded from GitHub. Plan about 40 minutes, plus one hour in which you use the phone as usual (part D).
+For test version **0.1.0-alpha.2**. You need only the phone: everything is downloaded from GitHub. Plan about 40 minutes, plus one hour in which you use the phone as usual (part D).
 
 **Short on time?** Do the cases marked ★ first. They decide whether the Android version continues.
 
@@ -34,7 +34,8 @@ For each case, write **Pass**, **Fail** or **Skip**. For a fail, add what you sa
 | B7 | Hold it high up, stop, and let go | Fall a little, then fly or land. It ends up standing at the bottom |
 | B8 | Pick it up and let go in the middle of a quick swipe | Fly in that direction, bounce off the side, and stay on the screen |
 | B9 | Hold your finger on it while it walks or flies | Come to your finger and be picked up |
-| B10 | Turn the phone sideways and back (auto-rotate on, in an app that turns) | Stand at the bottom each time, and never get lost |
+| B10 | Hold the phone upright and watch until it has flown three times (a few minutes) | Fly in wide loops, some of them high up the screen, turn around smoothly, and land at the bottom. Write down whether it flies too often, too rarely, or just right |
+| B11 | Turn the phone sideways and back (auto-rotate on, in an app that turns) | Stand at the bottom each time, and never get lost |
 
 ## C. Controls and sound
 
@@ -93,7 +94,7 @@ Phone and Android version:
 Bird(s) tested:
 
 A1    A2    A3    A4
-B1    B2    B3    B4    B5    B6    B7    B8    B9    B10
+B1    B2    B3    B4    B5    B6    B7    B8    B9    B10   B11
 C1    C2    C3    C4    C5    C6    C7    C8
 D1    D2    D3    D4    D5    D6    D7    D8    D9    D10
 E1    E2    E3    E4

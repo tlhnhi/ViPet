@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- The bird flies more often
+- On a monitor that is higher than it is wide, it flies in wide loops, high up the screen
+
+## Android 0.1.0-alpha.2 (2026-12-24)
+
+- The bird flies about twice as often
+- While the phone is upright, it flies in wide loops, up to the top of the screen
+
 ## Android 0.1.0-alpha.1 (2026-12-24)
 
 First test version for Android, with the masked and the euwing lovebird. Nothing changes on Windows.

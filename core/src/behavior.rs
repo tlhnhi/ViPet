@@ -9,6 +9,12 @@ use std::mem;
 
 // Distances are in pixels at 100% display scaling, and are multiplied by the display scale.
 const FLY_SPEED: f32 = 330.0;
+/// How much the pet wants to fly, compared with the other activities in `choose_next`.
+const FLYING: f32 = 30.0;
+/// The same on a screen that is higher than it is wide, where there is little ground to walk on.
+const FLYING_UPRIGHT: f32 = 45.0;
+/// How much of the height above it the pet uses there, at least and at most.
+const SOAR: (f32, f32) = (0.35, 0.95);
 const GRAVITY: f32 = 1800.0;
 const MAX_THROW_SPEED: f32 = 2200.0;
 const HOP_LENGTH: f32 = 30.0;
@@ -157,6 +163,19 @@ struct Flight {
     /// It leaves the screen to get a note.
     fetches: bool,
     arc: f32,
+    /// How far it swings to one side on the way up and to the other on the way down.
+    sway: f32,
+}
+
+impl Flight {
+    /// Where the pet is after this part of the way, from 0 to 1.
+    fn at(&self, part: f32) -> (f32, f32) {
+        let (from, to) = (self.from, self.to);
+        (
+            from.0 + (to.0 - from.0) * part + self.sway * (2.0 * PI * part).sin(),
+            from.1 + (to.1 - from.1) * part - self.arc * (part * PI).sin(),
+        )
+    }
 }
 
 /// What the pet can see around it. `ledges` is called only when the pet needs it.
@@ -174,6 +193,11 @@ pub struct World<'a> {
 impl World<'_> {
     fn scale(&self) -> f32 {
         self.character.display_scale
+    }
+
+    /// Higher than wide, as a phone or a monitor on its side.
+    fn is_upright(&self) -> bool {
+        self.area.ground - self.area.top > self.area.right - self.area.left
     }
 
     /// Ledges on this monitor that are wide enough and have room for the pet.
@@ -811,7 +835,7 @@ impl Pet {
             (Activity::Walk, if c.has("walk") { 26.0 } else { 0.0 }),
             (Activity::Follow, if follows && c.has("walk") { follow } else { 0.0 }),
             (Activity::Hop, 11.0),
-            (Activity::Fly, if c.has("fly") { 17.0 } else { 0.0 }),
+            (Activity::Fly, if !c.has("fly") { 0.0 } else if world.is_upright() { FLYING_UPRIGHT } else { FLYING }),
             (Activity::Ride, if rides { ride } else { 0.0 }),
             (Activity::Steal, if steals { steal } else { 0.0 }),
             (Activity::Note, if writes { note } else { 0.0 }),
@@ -955,6 +979,7 @@ impl Pet {
         } else {
             None
         };
+        let soars = world.is_upright() && self.is_standing();
         let (low, high) = world.walkway(perch);
         let mut x = self.rng.range(low, high);
         for _ in 0..4 {
@@ -965,6 +990,28 @@ impl Pet {
             x = self.rng.range(low, high);
         }
         self.take_off((x, perch.map_or(world.area.ground, |l| l.y)), perch, None, false, world);
+        if soars {
+            self.soar(world);
+        }
+    }
+
+    /// Makes the flight that just began a wide loop, high up the screen.
+    fn soar(&mut self, world: &World) {
+        let part = self.rng.range(SOAR.0, SOAR.1);
+        let (low, high) = world.walkway(None);
+        let Some(flight) = &mut self.flight else {
+            return;
+        };
+        let (from, to) = (flight.from, flight.to);
+        let room = from.1.min(to.1) - (world.area.top + HEADROOM * world.scale());
+        flight.arc = flight.arc.max(room * part);
+        // It swings the furthest after a quarter and three quarters of the way.
+        let (first, last) = (from.0 + (to.0 - from.0) * 0.25, from.0 + (to.0 - from.0) * 0.75);
+        let (right, left) = ((high - first).min(last - low), (first - low).min(high - last));
+        flight.sway = if right > left { right.max(0.0) } else { -left.max(0.0) };
+        let points: Vec<_> = (0..=32).map(|i| flight.at(i as f32 / 32.0)).collect();
+        let length: f32 = points.windows(2).map(|p| (p[1].0 - p[0].0).hypot(p[1].1 - p[0].1)).sum();
+        self.duration = self.duration.max(length / (FLY_SPEED * world.scale()));
     }
 
     /// Flies to the pointer to take it or to sit on it. `chases` is how often it has moved away so far.
@@ -1003,6 +1050,7 @@ impl Pet {
             steals,
             fetches: false,
             arc: (distance * 0.25).min(90.0 * world.scale()),
+            sway: 0.0,
         });
         self.begin(Activity::Fly, (distance / (FLY_SPEED * world.scale())).max(0.45));
     }
@@ -1034,7 +1082,7 @@ impl Pet {
             self.carried = Some(((self.x + self.hug.0).round(), (self.y + self.hug.1).round()));
         }
         self.flight =
-            Some(Flight { from: (self.x, self.y), to: (x, y), perch: None, chases: None, steals: true, fetches: false, arc: 0.0 });
+            Some(Flight { from: (self.x, self.y), to: (x, y), perch: None, chases: None, steals: true, fetches: false, arc: 0.0, sway: 0.0 });
         self.legs += 1;
         // `begin` would restart the sound.
         self.activity = Activity::Steal;
@@ -1096,12 +1144,19 @@ impl Pet {
         let Some(flight) = &self.flight else {
             return self.fall((0.0, 0.0));
         };
-        let (from, to, arc, perch, chases, steals) =
-            (flight.from, flight.to, flight.arc, flight.perch, flight.chases, flight.steals);
+        let (from, to, perch, chases, steals) = (flight.from, flight.to, flight.perch, flight.chases, flight.steals);
         let p = (self.elapsed / self.duration).min(1.0);
         let eased = p * p * (3.0 - 2.0 * p);
-        self.x = from.0 + (to.0 - from.0) * eased;
-        self.y = from.1 + (to.1 - from.1) * eased - arc * (eased * PI).sin();
+        let (mut x, y) = flight.at(eased);
+        if flight.sway != 0.0 {
+            // Its loop may go a little past the side, and it turns around on the way.
+            let (low, high) = world.walkway(None);
+            x = x.clamp(low, high);
+            if (x - self.x).abs() > 0.1 {
+                self.faces_left = x < self.x;
+            }
+        }
+        (self.x, self.y) = (x, y);
         // Do not leave through the top, unless the pet was dropped up there.
         let ceiling = (world.area.top + HEADROOM * world.scale()).min(from.1);
         self.y = self.y.max(ceiling);
@@ -1310,6 +1365,39 @@ mod tests {
             assert!(jump < 25.0, "jumped {jump} px while {:?}", pet.activity);
             last = now;
         }
+    }
+
+    #[test]
+    fn flies_often_and_uses_the_height_of_an_upright_screen() {
+        let c = green_lovebird();
+        let phone = Area { left: 0.0, right: 360.0, top: 24.0, ground: 700.0 };
+        // Flights in an hour, the part of the time in the air, and how high it gets.
+        let live = |area: Area, ledges: &[Ledge]| {
+            let mut pet = Pet::new(&area, &c, Rng::new(2024));
+            pet.clingy = Clingy::Off; // As on a phone. Notes would take it off the screen.
+            let (mut flights, mut airborne, mut highest, mut last) = (0, 0.0, area.ground, (pet.x, pet.y));
+            for _ in 0..216_000 {
+                let flew = pet.activity == Activity::Fly;
+                pet.update(STEP, &World { area, character: &c, pointer: None, pointer_busy: false, ledges: &|| ledges.to_vec() });
+                let flies = pet.activity == Activity::Fly;
+                flights += (flies && !flew) as u32;
+                airborne += if flies { STEP } else { 0.0 };
+                highest = highest.min(pet.y);
+                let half = c.width as f32 / 2.0;
+                assert!((area.left + half - 0.01..=area.right - half + 0.01).contains(&pet.x), "x is {}", pet.x);
+                assert!(pet.y >= area.top + HEADROOM - 0.01, "y is {}", pet.y);
+                let jump = (pet.x - last.0).hypot(pet.y - last.1);
+                assert!(jump < 25.0, "jumped {jump} px while {:?}", pet.activity);
+                last = (pet.x, pet.y);
+            }
+            println!("{flights} flights, {:.1}% of the time", airborne / 36.0);
+            (flights, airborne / 3600.0, area.ground - highest)
+        };
+        let (flights, airborne, height) = live(phone, &[]);
+        assert!(flights > 120 && airborne < 0.25 && height > 450.0, "{flights}, {airborne}, {height}");
+        let (flights, airborne, _) = live(AREA, &[SHELF]);
+        assert!(flights > 90 && airborne < 0.12, "{flights}, {airborne}");
+        assert!(live(AREA, &[]).2 <= 90.0, "a wide screen without windows keeps its low flights");
     }
 
     #[test]
