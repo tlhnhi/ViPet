@@ -7,7 +7,7 @@ mod props;
 mod settings_window;
 mod sound;
 
-use crate::behavior::{Activity, Event, Pet, Rng, World};
+use crate::behavior::{Event, Pet, Rng, World};
 use crate::character::{self, BUILT_IN_ID, Character, Result, Source};
 use crate::settings::{Clingy, Settings};
 use canvas::Canvas;
@@ -447,7 +447,12 @@ impl App {
             unsafe { SetCursorPos(x as i32, y as i32) };
         }
 
-        let mut layout_changed = take_news(LAYOUT_CHANGED);
+        self.follow_press(released);
+        self.update_layout()
+    }
+
+    /// Turns a pressed mouse button into a click or a drag. `released` is false when Windows took the mouse away.
+    fn follow_press(&mut self, released: bool) {
         let let_go = take_news(DRAG_ENDED) || released;
         if let Some((start, offset)) = self.press {
             let at = cursor();
@@ -461,29 +466,32 @@ impl App {
                 self.press = None;
                 if self.pet.is_held() {
                     self.pet.release(self.layout.scale);
-                    layout_changed = true; // It may be on another monitor now.
+                    notify(LAYOUT_CHANGED); // It may be on another monitor now.
                 } else if released {
                     self.pet.poke(&self.character);
                 }
             }
         }
-        if layout_changed && self.pet.is_held() {
-            notify(LAYOUT_CHANGED); // While held, the pet keeps its size even over another monitor.
-        } else if layout_changed {
-            // A pet that gets a note from beyond the side still belongs to this monitor.
-            let x = if self.pet.is_fetching() {
-                self.pet.x.clamp(self.layout.area.left, self.layout.area.right - 1.0)
-            } else {
-                self.pet.x
-            };
-            let middle = POINT { x: x as i32, y: self.pet.y as i32 - self.character.height / 4 };
-            let scale = self.layout.scale;
-            self.layout = read_layout(middle)?;
-            if self.layout.scale != scale {
-                self.load_character()?;
-            }
-            self.shown = None;
+    }
+
+    /// Looks at the monitor again after a change. While held, the pet keeps its size even over another monitor.
+    fn update_layout(&mut self) -> Result<()> {
+        if self.pet.is_held() || !take_news(LAYOUT_CHANGED) {
+            return Ok(());
         }
+        // A pet that gets a note from beyond the side still belongs to this monitor.
+        let x = if self.pet.is_fetching() {
+            self.pet.x.clamp(self.layout.area.left, self.layout.area.right - 1.0)
+        } else {
+            self.pet.x
+        };
+        let middle = POINT { x: x as i32, y: self.pet.y as i32 - self.character.height / 4 };
+        let scale = self.layout.scale;
+        self.layout = read_layout(middle)?;
+        if self.layout.scale != scale {
+            self.load_character()?;
+        }
+        self.shown = None;
         Ok(())
     }
 
@@ -491,15 +499,14 @@ impl App {
         let (area, scale) = (self.layout.area, self.layout.scale);
         for event in self.pet.take_events() {
             match event {
-                Event::Sound(name, variant) => self.play(name, variant),
+                Event::Sound(name, choice) => self.play(name, choice),
                 Event::Feather { x, y } => {
                     if let Some(image) = &self.character.feather {
                         self.props.feather(image, x, y, area.ground)?;
                     }
                 }
                 Event::Note { text } => {
-                    let notes = &self.character.notes;
-                    if let Some(text) = notes.get((text * notes.len() as f32) as usize)
+                    if let Some(text) = self.character.note(text)
                         && let Some(pull) = self.pet.pulls_note(&self.character)
                     {
                         self.props.note(text, pull, area, scale)?;
@@ -510,13 +517,12 @@ impl App {
         Ok(())
     }
 
-    fn play(&self, name: &str, variant: f32) {
+    fn play(&self, name: &str, choice: f32) {
         if self.settings.muted || self.settings.volume == 0 {
             return;
         }
-        if let Some(variants) = self.character.sounds.get(name) {
-            let index = (variant * variants.len() as f32) as usize;
-            self.player.play(variants[index.min(variants.len() - 1)].at_volume(self.settings.volume));
+        if let Some(sound) = self.character.sound(name, choice) {
+            self.player.play(sound.at_volume(self.settings.volume));
         }
     }
 
@@ -525,13 +531,7 @@ impl App {
             self.click_through = !self.click_through;
             set_click_through(self.hwnd, self.click_through);
         }
-        let name = self.pet.animation(&self.character);
-        let animation = self.character.animation(name);
-        let mut step = animation.step_at(self.pet.elapsed);
-        if self.pet.activity == Activity::Drag {
-            step = animation.sequence.len() - 1 - step; // It walks backwards.
-        }
-        let frame = animation.sequence[step];
+        let (name, frame) = self.pet.picture(&self.character);
         // The pointer is at the tip of the beak then, where a click could easily miss the bird.
         let catches_all = self.pet.carries_pointer_to().is_some();
         let position = (
@@ -541,7 +541,7 @@ impl App {
         let cut = if self.pet.is_fetching() { self.canvas.past_sides(position.0, &self.layout.area) } else { (0, 0) };
         let look = (name, frame, self.pet.faces_left, catches_all, cut);
         if self.drawn != Some(look) || self.shown.is_none() {
-            self.canvas.draw(&animation.frames[frame], self.pet.faces_left);
+            self.canvas.draw(&self.character.animation(name).frames[frame], self.pet.faces_left);
             if catches_all {
                 self.canvas.catch_all_clicks();
             }

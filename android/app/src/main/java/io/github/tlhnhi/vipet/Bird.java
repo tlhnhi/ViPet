@@ -19,6 +19,15 @@ final class Bird {
 
     static native void setArea(long bird, float left, float top, float right, float ground);
 
+    /** What `step` writes, and where. The rate is 0 without a sound; see `Java_..._step` in lib.rs. */
+    static final int X = 0;
+    static final int Y = 1;
+    static final int SECONDS = 2;
+    static final int NEW_PICTURE = 3;
+    static final int SOUND_RATE = 4;
+    static final int SOUND_CHANNELS = 5;
+    static final int STEP_SIZE = 6;
+
     static native void step(long bird, float seconds, float[] out);
 
     static native void draw(long bird, ByteBuffer rgba);

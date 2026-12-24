@@ -3,7 +3,7 @@
 use vipet_core::behavior::{Activity, Event, Pet, Rng, World};
 use vipet_core::character::{Character, Result, Source};
 use vipet_core::scenery::Area;
-use vipet_core::settings::Clingy;
+use vipet_core::settings::{Clingy, DEFAULT_VOLUME};
 
 /// Seconds that a finger must rest on the bird to pick it up.
 const HOLD: f32 = 0.3;
@@ -11,8 +11,6 @@ const HOLD: f32 = 0.3;
 const SLOP: f32 = 12.0;
 /// The art has 256 pixels for 128 points. More than that costs memory and shows nothing new.
 const MOST_DETAIL: f32 = 2.0;
-/// The same as the default on Windows.
-const VOLUME: u8 = 40;
 /// The bird stays down when there is less room than this above a higher ground.
 const LEAST_ROOM: f32 = 130.0;
 /// These need a mouse pointer or are never shown here, so they need no space in the window.
@@ -158,9 +156,8 @@ impl Companion {
             self.pet.drag_to(at.0 + offset.0, at.1 + offset.1);
         }
 
-        let name = self.pet.animation(&self.character);
-        let animation = self.character.animation(name);
-        let picture = (name, animation.sequence[animation.step_at(self.pet.elapsed)], self.pet.faces_left);
+        let (name, frame) = self.pet.picture(&self.character);
+        let picture = (name, frame, self.pet.faces_left);
         let new_picture = self.shown.replace(picture) != Some(picture);
         let (side, top, _) = self.crop;
         let left = self.pet.x - (self.character.width / 2) as f32 + side as f32;
@@ -203,15 +200,12 @@ impl Companion {
     fn choose_sound(&mut self) -> Option<(u32, u16)> {
         let mut chosen = None;
         for event in self.pet.take_events() {
-            if let Event::Sound(name, variant) = event
-                && let Some(variants) = self.character.sounds.get(name)
-            {
-                let index = (variant * variants.len() as f32) as usize;
-                chosen = Some(&variants[index.min(variants.len() - 1)]);
+            if let Event::Sound(name, choice) = event {
+                chosen = self.character.sound(name, choice).or(chosen);
             }
         }
         let sound = chosen?;
-        self.sound = sound.at_volume(VOLUME)[sound.samples.clone()].to_vec();
+        self.sound = sound.at_volume(DEFAULT_VOLUME)[sound.samples.clone()].to_vec();
         Some((sound.rate, sound.channels))
     }
 

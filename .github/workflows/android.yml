@@ -1,11 +1,10 @@
-# Builds the Android apps and tries them on emulators. A tag such as android-v1.0.0 also
-# puts them in a DRAFT release, or a pre-release for a tag such as android-v1.1.0-alpha.1. Nothing is public until someone publishes that draft.
+# Builds the Android apps and tries them on emulators. release.yml uses this too.
 name: Android
 on:
   push:
-    branches: [main, android]
-    tags: ["android-v*"]
+    branches: [main]
   pull_request:
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -20,9 +19,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: 8.14.3
-      - name: Check that the tag matches the version in build.gradle
-        if: github.ref_type == 'tag'
-        run: grep -F "versionName '${GITHUB_REF_NAME#android-v}'" android/app/build.gradle
       - run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
       - name: Build
         shell: pwsh
@@ -80,24 +76,3 @@ jobs:
         with:
           name: emulator-${{ matrix.api }}
           path: screenshots
-  release:
-    if: github.ref_type == 'tag'
-    needs: [build, try]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v6
-        with:
-          name: apks
-          path: dist-android
-      - name: Create the draft release
-        run: |
-          version=${GITHUB_REF_NAME#android-v} title="ViPet for Android ${GITHUB_REF_NAME#android-v}" kind=
-          case $version in *-*) title="$title (test version)" kind=--prerelease ;; esac
-          # Never the latest release: that is the Windows version.
-          gh release create "$GITHUB_REF_NAME" dist-android/* --draft $kind --latest=false --verify-tag \
-            --title "$title" --notes-file docs/release-notes-android.md

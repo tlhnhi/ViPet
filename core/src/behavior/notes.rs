@@ -1,0 +1,113 @@
+//! Leaving the screen to get a note, and dragging it in.
+
+use super::flight::Goal;
+use super::world::NOTE_HOLD;
+use super::{Activity, Event, HOP_LENGTH, Pet, World};
+use crate::character::Character;
+use crate::settings::Clingy;
+
+// Distances are in pixels at 100% display scaling, and are multiplied by the display scale.
+/// The pet walks out to get a note when the side of the screen is this close, and flies otherwise.
+const WALK_OUT_DISTANCE: f32 = 260.0;
+/// Seconds out of sight while it picks up the note.
+const PICK_UP: f32 = 0.8;
+
+impl Pet {
+    /// It gets a note from beyond the side of the screen, so it must not show on the next monitor.
+    pub fn is_fetching(&self) -> bool {
+        matches!(self.activity, Activity::Fetch | Activity::Drag | Activity::Return)
+            || self.activity == Activity::Fly && self.flight.as_ref().is_some_and(|f| matches!(f.goal, Goal::Note))
+    }
+
+    /// While the pet pulls a note: where the note's near edge is, and whether the note is to the left of it.
+    pub fn pulls_note(&self, character: &Character) -> Option<(f32, bool)> {
+        let hold = character.width as f32 * NOTE_HOLD;
+        let edge = if self.note_from_left { self.x - hold } else { self.x + hold };
+        (self.activity == Activity::Drag).then_some((edge, self.note_from_left))
+    }
+
+    /// Gives up getting a note. A pet that is outside walks back in.
+    pub fn drop_note(&mut self) {
+        if matches!(self.activity, Activity::Fetch | Activity::Drag) {
+            if self.outside { self.come_back() } else { self.begin(Activity::Idle, 0.4) }
+        }
+    }
+
+    pub(super) fn come_back(&mut self) {
+        self.outside = true;
+        self.faces_left = !self.note_from_left;
+        self.begin(Activity::Return, f32::INFINITY);
+    }
+
+    /// Partly or fully out of the screen, where it does not react to the mouse.
+    pub(super) fn is_outside(&self) -> bool {
+        self.outside && self.is_fetching()
+    }
+
+    /// Leaves the screen by the nearer side to get a note.
+    pub(super) fn fetch_note(&mut self, world: &World) {
+        self.note_from_left = self.x - world.area.left < world.area.right - self.x;
+        self.outside = false;
+        let out = self.out_of_sight(world);
+        if world.character.has("fly") && (out - self.x).abs() > WALK_OUT_DISTANCE * world.scale() {
+            self.take_off((out, world.area.ground), Goal::Note, world);
+        } else {
+            self.faces_left = self.note_from_left;
+            self.begin(Activity::Fetch, f32::INFINITY);
+        }
+    }
+
+    /// Just past the side of the screen that the note comes from.
+    pub(super) fn out_of_sight(&self, world: &World) -> f32 {
+        let half = world.character.width as f32 / 2.0;
+        if self.note_from_left { world.area.left - half } else { world.area.right + half }
+    }
+
+    pub(super) fn begin_drag(&mut self, world: &World) {
+        if self.paused || self.clingy == Clingy::Off {
+            return self.come_back(); // Changed while it was on its way.
+        }
+        let (needed, room) = world.note_room();
+        self.note_pull = (needed + self.rng.range(20.0, 160.0) * world.scale()).min(room);
+        self.last_note = self.clock;
+        self.outside = true;
+        self.x = self.out_of_sight(world);
+        self.faces_left = self.note_from_left; // Towards the note, so it walks backwards.
+        self.begin(Activity::Drag, f32::INFINITY);
+        let text = self.rng.unit();
+        self.events.push(Event::Note { text });
+    }
+
+    pub(super) fn update_fetching(&mut self, dt: f32, world: &World) {
+        let c = world.character;
+        self.y = world.area.ground;
+        let speed = if c.walk_speed > 0.0 { c.walk_speed } else { HOP_LENGTH * world.scale() / self.hop_seconds(c) };
+        // From here on, distances are from the side of the screen, and positive inside it.
+        let (side, inwards) = if self.note_from_left { (world.area.left, 1.0) } else { (world.area.right, -1.0) };
+        let half = c.width as f32 / 2.0;
+        let mut inside = (self.x - side) * inwards;
+        let arrived = match self.activity {
+            Activity::Fetch => {
+                inside = (inside - speed * dt).max(-half);
+                inside == -half
+            }
+            Activity::Drag if self.elapsed < PICK_UP => false,
+            Activity::Drag => {
+                inside = (inside + speed * dt).min(self.note_pull);
+                inside == self.note_pull
+            }
+            _ => {
+                inside = (inside + speed * dt).min(half);
+                inside == half
+            }
+        };
+        self.x = side + inside * inwards;
+        self.outside = inside < half;
+        match self.activity {
+            _ if !arrived => {}
+            Activity::Fetch => self.begin_drag(world),
+            Activity::Drag => self.perform(Activity::Note, 3.0, c),
+            _ => self.begin(Activity::Idle, 1.0),
+        }
+    }
+}

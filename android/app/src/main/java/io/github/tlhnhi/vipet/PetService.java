@@ -1,23 +1,16 @@
 package io.github.tlhnhi.vipet;
 
 import android.annotation.SuppressLint;
-import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.app.Service;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.content.SharedPreferences;
-import android.content.pm.ServiceInfo;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
-import android.graphics.Point;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
@@ -31,9 +24,7 @@ import android.view.Display;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.WindowInsets;
 import android.view.WindowManager;
-import android.view.WindowMetrics;
 import java.nio.ByteBuffer;
 
 /** Keeps the bird on the screen, in one small window over the other apps. */
@@ -41,12 +32,8 @@ public final class PetService extends Service {
     static final String PAUSE = "pause";
     static final String MUTE = "mute";
     static final String QUIT = "quit";
-    /** How high the Dock is, in points. Android does not tell, so the user can change it. */
-    static final String DOCK = "dock";
-    static final int DOCK_HEIGHT = 64;
 
-    private static final String CHANNEL = "bird";
-    private static final int NOTIFICATION = 1;
+    /** Milliseconds between looks for the home screen, and for the keyboard on older versions. */
     private static final int LOOK_FOR_HOME = 1000;
 
     /** The one that is running, or null. For the main thread only. */
@@ -55,20 +42,13 @@ public final class PetService extends Service {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable nextStep = this::step;
     private final Runnable nextLook = this::lookForHome;
-    private final float[] result = new float[6];
-    private SharedPreferences choices;
+    private final float[] result = new float[Bird.STEP_SIZE];
+    private Choices choices;
     private Speaker speaker;
     private WindowManager windows;
-    private Display display;
     private WindowManager.LayoutParams place;
     private BirdView view;
-    /** Invisible, as high as the screen and one pixel wide: it learns where the bars and the keyboard are. */
-    private View feeler;
-    private KeyboardHeight keyboard;
-    private HomeWatcher homeWatcher;
-    private boolean home;
-    /** The user is choosing the height of the Dock, so the bird shows it. */
-    private boolean showsDock;
+    private ScreenArea screen;
     private Rect lastArea = new Rect();
     private Bitmap picture;
     private ByteBuffer pixels;
@@ -95,7 +75,7 @@ public final class PetService extends Service {
     }
 
     boolean isMuted() {
-        return choices.getBoolean(MUTE, false);
+        return choices.isMuted();
     }
 
     @Override
@@ -108,13 +88,11 @@ public final class PetService extends Service {
         super.onCreate();
         running = this;
         Report.catchCrashes(this);
-        choices = getSharedPreferences("choices", MODE_PRIVATE);
+        choices = new Choices(this);
         speaker = new Speaker(this);
-        homeWatcher = new HomeWatcher(this);
-        keyboard = new KeyboardHeight(this);
-        IntentFilter screen = new IntentFilter(Intent.ACTION_SCREEN_OFF);
-        screen.addAction(Intent.ACTION_SCREEN_ON);
-        registerReceiver(screenChanged, screen);
+        IntentFilter onAndOff = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+        onAndOff.addAction(Intent.ACTION_SCREEN_ON);
+        registerReceiver(screenChanged, onAndOff);
         asleep = !((PowerManager) getSystemService(POWER_SERVICE)).isInteractive();
     }
 
@@ -143,7 +121,7 @@ public final class PetService extends Service {
             speaker.stop();
             stepNow();
         } else if (MUTE.equals(action)) {
-            choices.edit().putBoolean(MUTE, !isMuted()).apply();
+            choices.setMuted(!isMuted());
             speaker.stop();
         }
         showNotification();
@@ -160,9 +138,8 @@ public final class PetService extends Service {
             windows.removeViewImmediate(view);
             view = null;
         }
-        if (feeler != null) {
-            windows.removeViewImmediate(feeler);
-            feeler = null;
+        if (screen != null) {
+            screen.removeFeeler();
         }
         if (bird != 0) {
             Bird.destroy(bird);
@@ -175,7 +152,7 @@ public final class PetService extends Service {
 
     @SuppressLint("RtlHardcoded")
     private boolean showBird() {
-        display = ((DisplayManager) getSystemService(DISPLAY_SERVICE)).getDisplay(Display.DEFAULT_DISPLAY);
+        Display display = ((DisplayManager) getSystemService(DISPLAY_SERVICE)).getDisplay(Display.DEFAULT_DISPLAY);
         int type = Build.VERSION.SDK_INT >= 26
                 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE;
         Context context = createDisplayContext(display);
@@ -184,7 +161,8 @@ public final class PetService extends Service {
         }
         windows = (WindowManager) context.getSystemService(WINDOW_SERVICE);
         float density = getResources().getDisplayMetrics().density;
-        Rect area = readArea();
+        screen = new ScreenArea(this, windows, display, choices);
+        Rect area = screen.read(null);
         int[] size = new int[2];
         bird = Bird.create(density, System.nanoTime(), area.left, area.top, area.right, area.bottom, size);
         picture = Bitmap.createBitmap(size[0], size[1], Bitmap.Config.ARGB_8888);
@@ -209,7 +187,7 @@ public final class PetService extends Service {
         }
         view = new BirdView(context);
         takeStep();
-        addFeeler(context, type); // First, so that the bird is above it.
+        screen.addFeeler(context, type, this::areaMayHaveChanged); // First, so that the bird is above it.
         try {
             windows.addView(view, place);
         } catch (WindowManager.BadTokenException | SecurityException e) {
@@ -222,106 +200,26 @@ public final class PetService extends Service {
         return true;
     }
 
-    @SuppressLint("RtlHardcoded")
-    private void addFeeler(Context context, int type) {
-        WindowManager.LayoutParams thin = new WindowManager.LayoutParams(
-                1, WindowManager.LayoutParams.MATCH_PARENT, type,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT);
-        thin.gravity = Gravity.LEFT | Gravity.TOP;
-        thin.alpha = 0; // Android 12 blocks touches that go through a window that can be seen.
-        thin.setTitle("ViPet feeler");
-        if (Build.VERSION.SDK_INT >= 30) {
-            // Android tells only the windows behind the keyboard where it is. This puts the feeler there.
-            thin.flags |= WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
-            thin.setFitInsetsTypes(0);
-            thin.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
-        }
-        View added = new View(context);
-        try {
-            windows.addView(added, thin);
-        } catch (WindowManager.BadTokenException | SecurityException e) {
-            Report.log(this, "no feeler: " + e.getMessage());
-            return;
-        }
-        feeler = added;
-        feeler.setOnApplyWindowInsetsListener((v, insets) -> {
-            handler.post(this::areaMayHaveChanged);
-            return insets;
-        });
-        feeler.getViewTreeObserver().addOnGlobalLayoutListener(this::areaMayHaveChanged);
-    }
-
     private void lookForHome() {
         handler.removeCallbacks(nextLook);
         if (view == null || asleep) {
             return;
         }
-        home = homeWatcher.isHome();
+        screen.lookForHome();
         areaMayHaveChanged();
         handler.postDelayed(nextLook, LOOK_FOR_HOME);
     }
 
     void showDock(boolean shows) {
-        showsDock = shows;
-        areaMayHaveChanged();
-    }
-
-    private int points(int points) {
-        return Math.round(points * getResources().getDisplayMetrics().density);
-    }
-
-    /** `floor` is the bottom of the screen above the navigation bar, and `top` that of the keyboard. */
-    private int findGround(Rect area, int floor, int top) {
-        boolean upright = floor - area.top > area.width();
-        if ((home || showsDock) && upright) {
-            return Math.min(top, floor - points(choices.getInt(DOCK, DOCK_HEIGHT)));
+        if (screen != null) {
+            screen.showDock(shows);
+            areaMayHaveChanged();
         }
-        return top;
-    }
-
-    /** The part of the screen that the bird lives in. The bottom is the ground it walks on. */
-    private Rect readArea() {
-        if (Build.VERSION.SDK_INT >= 30) {
-            WindowMetrics metrics = windows.getMaximumWindowMetrics();
-            Rect area = new Rect(metrics.getBounds());
-            android.graphics.Insets bars = metrics.getWindowInsets().getInsetsIgnoringVisibility(
-                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            area.left += bars.left;
-            area.top += bars.top;
-            area.right -= bars.right;
-            area.bottom -= bars.bottom;
-            int top = area.bottom;
-            WindowInsets now = feeler == null ? null : feeler.getRootWindowInsets();
-            if (now != null && now.isVisible(WindowInsets.Type.ime())) {
-                top = Math.min(top, metrics.getBounds().bottom - now.getInsets(WindowInsets.Type.ime()).bottom);
-            }
-            area.bottom = findGround(area, area.bottom, top);
-            return area;
-        }
-        Point size = new Point();
-        display.getSize(size);
-        Rect area = new Rect(0, 0, size.x, size.y);
-        View source = feeler != null ? feeler : view;
-        if (source != null && source.isAttachedToWindow()) {
-            Rect visible = new Rect();
-            source.getWindowVisibleDisplayFrame(visible);
-            Point whole = new Point();
-            display.getRealSize(whole);
-            // Some versions answer with a huge area for windows like this one.
-            if (visible.width() > 0 && visible.height() > 0 && visible.right <= whole.x && visible.bottom <= whole.y) {
-                area = visible;
-            }
-        }
-        area.bottom = findGround(area, area.bottom, area.bottom - keyboard.now());
-        return area;
     }
 
     private void updateArea() {
         if (view != null) {
-            Rect area = readArea();
+            Rect area = screen.read(view);
             lastArea = area;
             Bird.setArea(bird, area.left, area.top, area.right, area.bottom);
             stepNow();
@@ -329,7 +227,7 @@ public final class PetService extends Service {
     }
 
     private void areaMayHaveChanged() {
-        if (view != null && !readArea().equals(lastArea)) {
+        if (view != null && !screen.read(view).equals(lastArea)) {
             updateArea();
         }
     }
@@ -378,20 +276,20 @@ public final class PetService extends Service {
         long now = SystemClock.uptimeMillis();
         Bird.step(bird, lastStep == 0 ? 0 : (now - lastStep) / 1000f, result);
         lastStep = now;
-        place.x = (int) result[0];
-        place.y = (int) result[1];
-        if (result[3] != 0) {
+        place.x = (int) result[Bird.X];
+        place.y = (int) result[Bird.Y];
+        if (result[Bird.NEW_PICTURE] != 0) {
             pixels.rewind();
             Bird.draw(bird, pixels);
             pixels.rewind();
             picture.copyPixelsFromBuffer(pixels);
             view.invalidate();
         }
-        if (result[4] != 0 && !isMuted() && speaker.isWelcome()) {
-            speaker.play(Bird.sound(bird), (int) result[4], (int) result[5]);
+        if (result[Bird.SOUND_RATE] != 0 && !isMuted() && speaker.isWelcome()) {
+            speaker.play(Bird.sound(bird), (int) result[Bird.SOUND_RATE], (int) result[Bird.SOUND_CHANNELS]);
         }
         if (!asleep) {
-            handler.postDelayed(nextStep, Math.max(1, (long) Math.ceil(result[2] * 1000)));
+            handler.postDelayed(nextStep, Math.max(1, (long) Math.ceil(result[Bird.SECONDS] * 1000)));
         }
     }
 
@@ -421,43 +319,6 @@ public final class PetService extends Service {
     }
 
     private void showNotification() {
-        NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        Notification.Builder builder;
-        if (Build.VERSION.SDK_INT >= 26) {
-            manager.createNotificationChannel(
-                    new NotificationChannel(CHANNEL, "The bird", NotificationManager.IMPORTANCE_LOW));
-            builder = new Notification.Builder(this, CHANNEL);
-        } else {
-            builder = new Notification.Builder(this).setPriority(Notification.PRIORITY_LOW);
-        }
-        builder.setSmallIcon(R.drawable.notification)
-                .setContentTitle(paused ? "Your bird is taking a nap" : "Your bird is here")
-                .setContentText("Tap to open ViPet")
-                .setContentIntent(PendingIntent.getActivity(
-                        this, 0, new Intent(this, MainActivity.class), pendingFlags()))
-                .setShowWhen(false)
-                .setOngoing(true)
-                .addAction(action(paused ? "Resume" : "Pause", PAUSE, 1))
-                .addAction(action(isMuted() ? "Unmute" : "Mute", MUTE, 2))
-                .addAction(action("Quit", QUIT, 3));
-        if (Build.VERSION.SDK_INT >= 31) {
-            builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
-        }
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIFICATION, builder.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-        } else {
-            startForeground(NOTIFICATION, builder.build());
-        }
-    }
-
-    @SuppressWarnings("deprecation") // The new way needs Android 6.
-    private Notification.Action action(String title, String action, int code) {
-        Intent intent = new Intent(this, PetService.class).setAction(action);
-        return new Notification.Action.Builder(
-                R.drawable.notification, title, PendingIntent.getService(this, code, intent, pendingFlags())).build();
-    }
-
-    private static int pendingFlags() {
-        return PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+        PetNotification.show(this, paused, isMuted());
     }
 }

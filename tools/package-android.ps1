@@ -38,8 +38,6 @@ try {
         Copy-Item 'android/app/build/outputs/apk/release/app-release.apk' "$dist/ViPet-$character.apk"
     }
     & (Join-Path $PSScriptRoot 'notices.ps1') -Package vipet-android -Target 'aarch64-linux-android' -Out (Join-Path $dist 'LICENSES.txt')
-    Get-ChildItem $dist -Filter *.apk | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName).Hash.ToLower(), $_.Name } |
-        Set-Content (Join-Path $dist 'SHA256SUMS.txt') -Encoding ascii
     Get-ChildItem $dist | ForEach-Object { '{0,-32} {1,8:N0} KB' -f $_.Name, ($_.Length / 1KB) }
 } finally {
     Pop-Location

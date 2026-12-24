@@ -122,7 +122,7 @@ pub struct Character {
     /// Where `carry` holds the pointer when facing right, in screen pixels from the feet.
     pub grip: Option<(f32, f32)>,
     /// Variants of each sound.
-    pub sounds: HashMap<String, Vec<Sound>>,
+    sounds: HashMap<String, Vec<Sound>>,
     animations: HashMap<String, Animation>,
 }
 
@@ -199,10 +199,24 @@ impl Character {
         self.animations.contains_key(name)
     }
 
+    /// One variant of a sound, chosen with a number from 0.0 to 1.0.
+    pub fn sound(&self, name: &str, choice: f32) -> Option<&Sound> {
+        choose(self.sounds.get(name)?, choice)
+    }
+
+    /// The text of a note, chosen in the same way.
+    pub fn note(&self, choice: f32) -> Option<&str> {
+        choose(&self.notes, choice).map(String::as_str)
+    }
+
     /// Falls back to `idle` when a character has no such animation.
     pub fn animation(&self, name: &str) -> &Animation {
         self.animations.get(name).unwrap_or_else(|| &self.animations["idle"])
     }
+}
+
+fn choose<T>(from: &[T], choice: f32) -> Option<&T> {
+    from.get((choice * from.len() as f32) as usize).or(from.last())
 }
 
 /// Id and display name of the built-in character, then of every character in `folder`, sorted by name.

@@ -8,6 +8,8 @@ ViPet is free and open source. It has no account, ads, or tracking, and it never
 
 ## Get ViPet
 
+### On Windows
+
 ViPet is one file. There is nothing to install. You need 64-bit Windows 10 (version 1803 or later) or Windows 11.
 
 1. Open the [latest release](../../releases/latest) and download the bird you like:
@@ -23,7 +25,7 @@ The settings window opens each time you start ViPet. If you do not see it, look 
 
 For phones with Android 5 or later, with the masked or the euwing lovebird.
 
-1. On your phone, open [ViPet for Android](../../releases/tag/android-v1.0.0) and download one bird: `ViPet-masked-lovebird.apk` or `ViPet-euwing-lovebird.apk`. Installing the other one later replaces it.
+1. On your phone, open the [latest release](../../releases/latest) and download one bird: `ViPet-masked-lovebird.apk` or `ViPet-euwing-lovebird.apk`. Installing the other one later replaces it.
 2. Open the file. Android asks whether your browser may install apps; allow it. If Play Protect warns about an unknown app, choose to install anyway.
 3. Open **ViPet** and give it permission to display over other apps.
 
@@ -144,7 +146,7 @@ Each program has one character built in: the one in `characters` that the `VIPET
 
 [CHANGELOG.md](CHANGELOG.md) lists what changed. [docs/RELEASING.md](docs/RELEASING.md) explains how to publish a version.
 
-Code layout: `core/` is what every system shares: `behavior.rs` decides what the pet does, `scenery.rs` finds window edges to stand on, `character.rs` loads artwork and sounds, and `settings.rs` keeps the user's choices. `src/platform/` holds everything specific to Windows.
+Code layout: `core/` is what every system shares: `behavior/` decides what the pet does, `scenery.rs` finds window edges to stand on, `character.rs` loads artwork and sounds, and `settings.rs` keeps the user's choices. `src/platform/` holds everything specific to Windows.
 
 `android/` has the Android app: `android/native` is its Rust half, and `android/app` the Java half. GitHub builds it and tries it on emulators, so you need no Android tools; to build it yourself, see the top of `tools/package-android.ps1`.
 

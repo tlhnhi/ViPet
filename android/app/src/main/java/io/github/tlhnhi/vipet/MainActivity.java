@@ -65,17 +65,16 @@ public final class MainActivity extends Activity {
         dockHelp = text(page, "", 16);
         dock = button(page, view -> openUsageAccess());
         dock.setText("Let it walk on the Dock");
+        Choices choices = new Choices(this);
         dockHeight = new SeekBar(this);
         dockHeight.setMax(HIGHEST_DOCK - LOWEST_DOCK);
         dockHeight.setContentDescription("Height of the Dock");
-        dockHeight.setProgress(getSharedPreferences("choices", MODE_PRIVATE)
-                .getInt(PetService.DOCK, PetService.DOCK_HEIGHT) - LOWEST_DOCK);
+        dockHeight.setProgress(choices.dockHeight() - LOWEST_DOCK);
         dockHeight.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar bar, int progress, boolean byUser) {
                 if (byUser) {
-                    getSharedPreferences("choices", MODE_PRIVATE).edit()
-                            .putInt(PetService.DOCK, LOWEST_DOCK + progress).apply();
+                    choices.setDockHeight(LOWEST_DOCK + progress);
                     showDock(true);
                 }
             }

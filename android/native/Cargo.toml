@@ -1,9 +1,9 @@
 [package]
 name = "vipet-android"
-version = "0.1.0"
-edition = "2024"
-license = "MIT"
-publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
 description = "The Rust half of ViPet for Android"
 
 [lib]
