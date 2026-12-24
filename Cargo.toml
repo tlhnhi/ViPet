@@ -3,12 +3,19 @@ members = ["core", "android/native", "tools/artgen"]
 # So that a plain `cargo test` runs the tests of the shared code too.
 default-members = [".", "core"]
 
-[package]
-name = "vipet"
-version = "1.1.0"
+# The one version of everything: the Windows programs, and through build.gradle the Android apps.
+[workspace.package]
+version = "2.0.0"
 edition = "2024"
 license = "MIT"
 publish = false
+
+[package]
+name = "vipet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
 description = "A lightweight desktop pet that lives on your taskbar"
 
 [dependencies]

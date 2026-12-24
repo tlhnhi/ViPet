@@ -20,27 +20,25 @@
 
 ## Every version
 
-1. Set `version` in `Cargo.toml`, run `cargo build` to update `Cargo.lock`, and put the version and date in `CHANGELOG.md`.
-2. Commit, push, and wait until the **CI** check on GitHub is green.
-3. Push a tag with the same version:
+One release has the Windows programs and the Android apps. Their version is the one under `[workspace.package]` in `Cargo.toml`; nothing else needs a number.
+
+1. Set that version, and run `cargo build` to update `Cargo.lock`. Update `CHANGELOG.md` with the date, `docs/release-notes.md`, and the version in `docs/ANDROID-TESTING.md`.
+2. Commit, push, and wait until the **CI** and **Android** checks are green. The second one also tries the apps on emulators; their screenshots are in its artifacts.
+3. To try the files before there is a release, open **Actions → Release → Run workflow** on GitHub and choose the branch. When it is done, they are in the artifact named `release`.
+4. Push a tag with the same version:
    ```
-   git tag v1.0.0
-   git push origin v1.0.0
+   git tag v2.0.0
+   git push origin v2.0.0
    ```
-4. The **Release** workflow builds a program for each bird, the license texts, and the checksums, and puts them in a **draft** release.
-5. Open the draft on GitHub, download the programs, and try each on a real PC. Then choose **Publish release**.
+5. The **Release** workflow makes a **draft** release with the programs, the apps, the license texts and the checksums. A version with a `-`, such as `2.1.0-alpha.1`, becomes a pre-release.
+6. Open the draft on GitHub, download the files, and try each on a real PC or phone; [ANDROID-TESTING.md](ANDROID-TESTING.md) has the cases for the phone. Then choose **Publish release**.
 
-A release has the masked, the green and the euwing lovebird. To add another bird, add it to the default list at the top of `tools/package.ps1` and to `RELEASED` in the tests of `src/character.rs`, and mention it in `README.md`, `CHANGELOG.md` and `docs/release-notes.md`.
+If a workflow fails, fix the problem, delete the tag (`git push origin :v2.0.0` and `git tag -d v2.0.0`), and tag again.
 
-## Every Android version
+## The birds in a release
 
-1. Raise `versionCode` and `versionName` in `android/app/build.gradle`, and update `CHANGELOG.md`, `docs/release-notes-android.md`, the version in `docs/ANDROID-TESTING.md`, and the download link in `README.md`.
-2. Commit, push, and wait until the **Android** check is green. It also tries the apps on emulators; their screenshots are in its artifacts.
-3. Push a tag with that version, such as `android-v1.0.0`, or `android-v1.1.0-alpha.1` for a test version. Do not use `v…`, which releases the Windows programs.
-4. The workflow makes a **draft** release, or a pre-release for a test version. Publish it with **Set as the latest release** off, because the download link for Windows leads to the latest release.
+Windows has the masked, the green and the euwing lovebird, and Android the masked and the euwing one. To add another bird, add it to the default list at the top of `tools/package.ps1` or `tools/package-android.ps1`, to the check in `.github/workflows/release.yml`, and to `RELEASED` in the tests of `core/src/character.rs`. Mention it in `README.md`, `CHANGELOG.md` and `docs/release-notes.md`.
+
+## The Android signing key
 
 The repository secrets `ANDROID_KEYSTORE` (the PKCS12 file as base64) and `ANDROID_KEYSTORE_PASSWORD` sign the apps. Keep a private backup of both: without that key, nobody can publish an update that installs over an existing app.
-
-## If a workflow fails
-
-If the workflow fails, fix the problem, delete the tag (`git push origin :v1.0.0` and `git tag -d v1.0.0`), and tag again.

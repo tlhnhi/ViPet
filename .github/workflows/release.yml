@@ -1,26 +1,67 @@
-# Pushing a tag such as v1.0.0 builds the program and puts it in a DRAFT release.
-# Nothing is public until someone presses "Publish release" on GitHub.
+# Pushing a tag such as v2.0.0 builds the programs for Windows and the apps for Android, and puts them
+# in one DRAFT release. Nothing is public until someone presses "Publish release" on GitHub.
+# Started by hand ("Run workflow"), it does the same without a tag or a release: the files are then
+# in the artifact named "release", for trying them out.
 name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
-  release:
+  windows:
     runs-on: windows-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
       - name: Check that the tag matches the version in Cargo.toml
+        if: github.ref_type == 'tag'
         run: |
           $version = (cargo metadata --format-version 1 --no-deps --locked | ConvertFrom-Json).packages.Where({ $_.name -eq 'vipet' }).version
           if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME does not match version $version" }
       - run: cargo test --workspace --locked
       - run: ./tools/package.ps1
-      - name: Create the draft release
+      - uses: actions/upload-artifact@v5
+        with:
+          name: windows
+          path: dist
+  android:
+    uses: ./.github/workflows/android.yml
+    secrets: inherit
+  release:
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v6
+        with:
+          name: windows
+          path: windows
+      - uses: actions/download-artifact@v6
+        with:
+          name: apks
+          path: android
+      - name: Put the files together
         run: |
-          $files = (Get-ChildItem dist -File).FullName
-          gh release create $env:GITHUB_REF_NAME @files --draft --verify-tag --title "ViPet $env:GITHUB_REF_NAME" --notes-file docs/release-notes.md
-          if ($LASTEXITCODE) { throw 'The release could not be created.' }
+          mkdir release
+          mv windows/*.exe android/*.apk release/
+          mv windows/LICENSES.txt release/LICENSES-windows.txt
+          mv android/LICENSES.txt release/LICENSES-android.txt
+          cd release
+          # A bird that is missing here must stop the release.
+          for file in ViPet-{masked,green,euwing}-lovebird.exe ViPet-{masked,euwing}-lovebird.apk; do test -s "$file"; done
+          sha256sum *.exe *.apk | tee SHA256SUMS.txt
+      - uses: actions/upload-artifact@v5
+        with:
+          name: release
+          path: release
+      - name: Create the draft release
+        if: github.ref_type == 'tag'
+        run: |
+          case $GITHUB_REF_NAME in *-*) kind=--prerelease ;; *) kind= ;; esac
+          gh release create "$GITHUB_REF_NAME" release/* --draft $kind --verify-tag \
+            --title "ViPet $GITHUB_REF_NAME" --notes-file docs/release-notes.md

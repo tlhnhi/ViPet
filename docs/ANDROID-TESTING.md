@@ -1,13 +1,13 @@
 # Testing ViPet on an Android phone
 
-For version **1.0.0**. You need only the phone: everything is downloaded from GitHub. Plan about 40 minutes, plus one hour in which you use the phone as usual (part D).
+For version **2.0.0**. You need only the phone: everything is downloaded from GitHub. Plan about 40 minutes, plus one hour in which you use the phone as usual (part D).
 
 **Short on time?** Do the cases marked ★ first.
 
 ## Before you start
 
 1. The phone needs Android 5 or later (Settings → About phone).
-2. Open the [releases page](https://github.com/tlhnhi/ViPet/releases) and choose the newest **ViPet for Android**. The one marked "Latest" is the Windows version.
+2. Open the [latest release](https://github.com/tlhnhi/ViPet/releases/latest). The files for Android end in `.apk`.
 3. Turn the media volume up, and turn silent mode off.
 
 For each case, write **Pass**, **Fail** or **Skip**. For a fail, add what you saw, and a screenshot or screen recording if you can.

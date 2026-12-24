@@ -1,9 +1,12 @@
 # Changelog
 
-## Unreleased
+## 2.0.0 (not released yet)
 
-- The bird flies more often
-- On a monitor that is higher than it is wide, it flies in wide loops, high up the screen
+ViPet for Windows and for Android now come together, with the same version.
+
+- Windows: the bird flies more often
+- Windows: on a monitor that is higher than it is wide, it flies in wide loops, high up the screen
+- Android: the same as Android 1.0.0. It installs over that version and keeps your settings
 
 ## Android 1.0.0 (2026-12-24)
 
