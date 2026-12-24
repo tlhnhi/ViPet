@@ -5,7 +5,10 @@ use std::ops::Range;
 pub struct Sound {
     wav: Vec<u8>,
     /// Where the samples are inside the file.
-    samples: Range<usize>,
+    pub samples: Range<usize>,
+    pub channels: u16,
+    /// Samples per second, for each channel.
+    pub rate: u32,
 }
 
 impl Sound {
@@ -16,13 +19,17 @@ impl Sound {
         if wav.get(..4) != Some(b"RIFF") || wav.get(8..12) != Some(b"WAVE") {
             return Err(WRONG);
         }
-        let (mut at, mut format_ok) = (12, false);
+        let (mut at, mut format_ok, mut channels, mut rate) = (12, false, 0, 0);
         while let (Some(id), Some(size)) = (wav.get(at..at + 4), u32_at(at + 4)) {
             let start = at + 8;
             match id {
-                b"fmt " => format_ok = u16_at(start) == Some(1) && u16_at(start + 14) == Some(16),
+                b"fmt " => {
+                    format_ok = u16_at(start) == Some(1) && u16_at(start + 14) == Some(16);
+                    channels = u16_at(start + 2).unwrap_or(0);
+                    rate = u32_at(start + 4).unwrap_or(0) as u32;
+                }
                 b"data" if format_ok && wav.len() - start >= size => {
-                    return Ok(Self { samples: start..start + size / 2 * 2, wav });
+                    return Ok(Self { samples: start..start + size / 2 * 2, channels, rate, wav });
                 }
                 _ => {}
             }
@@ -64,6 +71,7 @@ mod tests {
     fn volume_scales_only_the_samples() {
         let original = wav(16, &[1000, -1000, i16::MIN]);
         let sound = Sound::parse(original.clone()).unwrap();
+        assert_eq!((sound.channels, sound.rate), (1, 22050));
         assert_eq!(sound.at_volume(100), original);
         assert_eq!(sound.at_volume(50), wav(16, &[250, -250, -8192]));
         assert_eq!(sound.at_volume(0), wav(16, &[0, 0, 0]));

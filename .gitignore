@@ -4,3 +4,8 @@
 /.claude/
 /CLAUDE.md
 /CLAUDE.local.md
+/dist-android
+/android/.gradle
+/android/build
+/android/app/build
+/android/app/src/main/jniLibs

@@ -1,12 +1,9 @@
 // No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod behavior;
-mod character;
 mod platform;
-mod scenery;
-mod settings;
-mod sound;
+
+use vipet_core::{behavior, character, scenery, settings};
 
 /// Starts without opening the settings. Used when Windows starts ViPet at sign-in.
 const QUIET_START: &str = "--startup";

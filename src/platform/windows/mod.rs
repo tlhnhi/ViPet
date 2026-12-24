@@ -439,7 +439,7 @@ impl App {
         self.pet.update(dt, &World {
             area: self.layout.area,
             character: &self.character,
-            pointer: (self.pointer.x as f32, self.pointer.y as f32),
+            pointer: Some((self.pointer.x as f32, self.pointer.y as f32)),
             pointer_busy: desktop::is_mouse_button_down(),
             ledges: &find_ledges,
         });

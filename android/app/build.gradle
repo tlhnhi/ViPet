@@ -1,0 +1,54 @@
+// Built by tools/package-android.ps1, which first puts the Rust half into src/main/jniLibs.
+plugins { id 'com.android.application' version '8.13.0' }
+
+def character = providers.gradleProperty('character').getOrElse('masked-lovebird')
+def keystore = System.getenv('VIPET_KEYSTORE')
+
+android {
+    namespace 'io.github.tlhnhi.vipet'
+    compileSdk 35
+    defaultConfig {
+        // The same for every bird: installing another one replaces it, so only one ViPet can run.
+        applicationId 'io.github.tlhnhi.vipet'
+        minSdk 21
+        targetSdk 35
+        // Raise both for every version that testers get.
+        versionCode 1
+        versionName '0.1.0-alpha.1'
+        buildConfigField 'String', 'CHARACTER', "\"$character\""
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile file(keystore)
+                storeType 'PKCS12'
+                storePassword System.getenv('VIPET_KEYSTORE_PASSWORD')
+                keyAlias 'vipet'
+                keyPassword System.getenv('VIPET_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            // Without the key, as in a fork, the app works but cannot update an official one.
+            signingConfig keystore ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    // The first idle frame of the character is the picture in the app icon.
+    sourceSets.main.res.srcDir layout.buildDirectory.dir('character-res')
+}
+
+def copyPicture = tasks.register('copyPicture', Copy) {
+    from "../../characters/$character/idle/00.png"
+    into layout.buildDirectory.dir('character-res/drawable-nodpi')
+    rename { 'bird.png' }
+}
+tasks.named('preBuild') { dependsOn copyPicture }

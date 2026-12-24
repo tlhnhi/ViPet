@@ -1,5 +1,7 @@
 [workspace]
-members = ["tools/artgen"]
+members = ["core", "android/native", "tools/artgen"]
+# So that a plain `cargo test` runs the tests of the shared code too.
+default-members = [".", "core"]
 
 [package]
 name = "vipet"
@@ -10,9 +12,7 @@ publish = false
 description = "A lightweight desktop pet that lives on your taskbar"
 
 [dependencies]
-png = "0.18.1"
-serde = { version = "1.0.230", features = ["derive"] }
-toml = "1.2.3"
+vipet-core = { path = "core" }
 
 [build-dependencies]
 png = "0.18.1"
