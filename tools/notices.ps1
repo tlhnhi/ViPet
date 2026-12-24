@@ -16,8 +16,15 @@ foreach ($library in $metadata.packages | Sort-Object name) {
     # Where there is a choice of licenses, ViPet uses MIT.
     $mit = @($texts | Where-Object Name -match 'MIT')
     if ($mit) { $texts = $mit }
+    # Some come with only a copyright file that names the MIT license. Its terms then follow.
+    $terms = @()
+    if (-not $texts -and $library.license -match 'MIT') {
+        $texts = @(Get-ChildItem (Split-Path $library.manifest_path) -File | Where-Object Name -match '^COPYRIGHT')
+        if ($texts) { $terms = 'The terms of the MIT license:', '', ((Get-Content LICENSE -Raw) -replace '(?s)^.*?(?=Permission is hereby granted)') }
+    }
     if (-not $texts) { throw "No license text found for $($library.name)." }
     $notices += ('=' * 70), "$($library.name) $($library.version) ($($library.license)) $($library.repository)", ''
     $notices += $texts | ForEach-Object { Get-Content $_.FullName -Raw -Encoding UTF8 }
+    $notices += $terms
 }
 [IO.File]::WriteAllLines($Out, [string[]]$notices)
