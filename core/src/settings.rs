@@ -36,6 +36,8 @@ impl Clingy {
     }
 }
 
+pub const DEFAULT_VOLUME: u8 = 40;
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -53,7 +55,7 @@ impl Default for Settings {
         Self {
             character: crate::character::BUILT_IN_ID.into(),
             clingy: Clingy::default(),
-            volume: 40,
+            volume: DEFAULT_VOLUME,
             muted: false,
             hide_in_fullscreen: true,
         }
