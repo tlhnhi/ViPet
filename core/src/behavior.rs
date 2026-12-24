@@ -1140,6 +1140,25 @@ impl Pet {
         }
     }
 
+    /// Call this when the ground is suddenly higher or lower, as when a keyboard opens on a phone.
+    /// The pet flies up or drops down to it, instead of being there at once.
+    pub fn ground_moved(&mut self, world: &World) {
+        let ground = world.area.ground;
+        if self.perch.is_some() || self.activity == Activity::Held {
+            return;
+        }
+        let goal = match &self.flight {
+            Some(flight) if flight.perch.is_none() && flight.chases.is_none() => Some(flight.to.0),
+            Some(_) => return,
+            None => (self.y > ground).then_some(self.x),
+        };
+        if let Some(x) = goal {
+            self.take_off((x, ground), None, None, false, world);
+        } else if self.is_standing() && self.y < ground {
+            self.fall((0.0, 0.0));
+        }
+    }
+
     fn update_flight(&mut self, world: &World) {
         let Some(flight) = &self.flight else {
             return self.fall((0.0, 0.0));

@@ -41,15 +41,22 @@ public final class PetService extends Service {
     static final String PAUSE = "pause";
     static final String MUTE = "mute";
     static final String QUIT = "quit";
+    /** How high the Dock is, in points. Android does not tell, so the user can change it. */
+    static final String DOCK = "dock";
+    static final int DOCK_HEIGHT = 96;
 
     private static final String CHANNEL = "bird";
     private static final int NOTIFICATION = 1;
+    private static final int LOOK_FOR_HOME = 1000;
+    /** Points. Less than this at the bottom is a navigation bar, more is a keyboard. */
+    private static final int LOWEST_KEYBOARD = 100;
 
     /** The one that is running, or null. For the main thread only. */
     static PetService running;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable nextStep = this::step;
+    private final Runnable nextLook = this::lookForHome;
     private final float[] result = new float[6];
     private SharedPreferences choices;
     private Speaker speaker;
@@ -57,6 +64,13 @@ public final class PetService extends Service {
     private Display display;
     private WindowManager.LayoutParams place;
     private BirdView view;
+    /** Invisible, as high as the screen and one pixel wide: Android tells it where the keyboard is. */
+    private View feeler;
+    private HomeWatcher homeWatcher;
+    private boolean home;
+    /** The user is choosing the height of the Dock, so the bird shows it. */
+    private boolean showsDock;
+    private Rect lastArea = new Rect();
     private Bitmap picture;
     private ByteBuffer pixels;
     private long bird;
@@ -97,6 +111,7 @@ public final class PetService extends Service {
         Report.catchCrashes(this);
         choices = getSharedPreferences("choices", MODE_PRIVATE);
         speaker = new Speaker(this);
+        homeWatcher = new HomeWatcher(this);
         IntentFilter screen = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         screen.addAction(Intent.ACTION_SCREEN_ON);
         registerReceiver(screenChanged, screen);
@@ -138,12 +153,16 @@ public final class PetService extends Service {
 
     @Override
     public void onDestroy() {
-        handler.removeCallbacks(nextStep);
+        handler.removeCallbacksAndMessages(null);
         unregisterReceiver(screenChanged);
         speaker.stop();
         if (view != null) {
             windows.removeViewImmediate(view);
             view = null;
+        }
+        if (feeler != null) {
+            windows.removeViewImmediate(feeler);
+            feeler = null;
         }
         if (bird != 0) {
             Bird.destroy(bird);
@@ -197,8 +216,70 @@ public final class PetService extends Service {
             view = null;
             return false;
         }
+        addFeeler(context, type);
         view.post(this::updateArea); // Older versions tell the exact area only once there is a window.
+        lookForHome();
         return true;
+    }
+
+    @SuppressLint("RtlHardcoded")
+    @SuppressWarnings("deprecation") // ADJUST_RESIZE is how versions before Android 11 tell about the keyboard.
+    private void addFeeler(Context context, int type) {
+        WindowManager.LayoutParams thin = new WindowManager.LayoutParams(
+                1, WindowManager.LayoutParams.MATCH_PARENT, type,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        thin.gravity = Gravity.LEFT | Gravity.TOP;
+        thin.alpha = 0; // Android 12 blocks touches that go through a window that can be seen.
+        thin.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
+        thin.setTitle("ViPet feeler");
+        if (Build.VERSION.SDK_INT >= 30) {
+            thin.setFitInsetsTypes(0);
+            thin.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        }
+        View added = new View(context);
+        try {
+            windows.addView(added, thin);
+        } catch (WindowManager.BadTokenException | SecurityException e) {
+            Report.log(this, "no keyboard detection: " + e.getMessage());
+            return;
+        }
+        feeler = added;
+        feeler.setOnApplyWindowInsetsListener((v, insets) -> {
+            handler.post(this::areaMayHaveChanged);
+            return insets;
+        });
+        feeler.getViewTreeObserver().addOnGlobalLayoutListener(this::areaMayHaveChanged);
+    }
+
+    private void lookForHome() {
+        handler.removeCallbacks(nextLook);
+        if (view == null || asleep) {
+            return;
+        }
+        home = homeWatcher.isHome();
+        areaMayHaveChanged();
+        handler.postDelayed(nextLook, LOOK_FOR_HOME);
+    }
+
+    void showDock(boolean shows) {
+        showsDock = shows;
+        areaMayHaveChanged();
+    }
+
+    private int points(int points) {
+        return Math.round(points * getResources().getDisplayMetrics().density);
+    }
+
+    /** `floor` is the bottom of the screen above the navigation bar, and `top` that of the keyboard. */
+    private int findGround(Rect area, int floor, int top) {
+        boolean upright = floor - area.top > area.width();
+        if ((home || showsDock) && upright) {
+            return Math.min(top, floor - points(choices.getInt(DOCK, DOCK_HEIGHT)));
+        }
+        return top;
     }
 
     /** The part of the screen that the bird lives in. The bottom is the ground it walks on. */
@@ -212,14 +293,21 @@ public final class PetService extends Service {
             area.top += bars.top;
             area.right -= bars.right;
             area.bottom -= bars.bottom;
+            int top = area.bottom;
+            WindowInsets now = feeler == null ? null : feeler.getRootWindowInsets();
+            if (now != null && now.isVisible(WindowInsets.Type.ime())) {
+                top = Math.min(top, metrics.getBounds().bottom - now.getInsets(WindowInsets.Type.ime()).bottom);
+            }
+            area.bottom = findGround(area, area.bottom, top);
             return area;
         }
         Point size = new Point();
         display.getSize(size);
         Rect area = new Rect(0, 0, size.x, size.y);
-        if (view != null && view.isAttachedToWindow()) {
+        View source = feeler != null ? feeler : view;
+        if (source != null && source.isAttachedToWindow()) {
             Rect visible = new Rect();
-            view.getWindowVisibleDisplayFrame(visible);
+            source.getWindowVisibleDisplayFrame(visible);
             Point whole = new Point();
             display.getRealSize(whole);
             // Some versions answer with a huge area for windows like this one.
@@ -227,14 +315,23 @@ public final class PetService extends Service {
                 area = visible;
             }
         }
+        boolean keyboard = area.bottom < size.y - points(LOWEST_KEYBOARD);
+        area.bottom = findGround(area, keyboard ? size.y : area.bottom, area.bottom);
         return area;
     }
 
     private void updateArea() {
         if (view != null) {
             Rect area = readArea();
+            lastArea = area;
             Bird.setArea(bird, area.left, area.top, area.right, area.bottom);
             stepNow();
+        }
+    }
+
+    private void areaMayHaveChanged() {
+        if (view != null && !readArea().equals(lastArea)) {
+            updateArea();
         }
     }
 
@@ -251,10 +348,12 @@ public final class PetService extends Service {
             asleep = Intent.ACTION_SCREEN_OFF.equals(intent.getAction());
             if (asleep) {
                 handler.removeCallbacks(nextStep);
+                handler.removeCallbacks(nextLook);
                 speaker.stop();
             } else {
                 lastStep = SystemClock.uptimeMillis();
                 stepNow();
+                lookForHome();
             }
         }
     };

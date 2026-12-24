@@ -14,10 +14,15 @@ import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
 /** Opening the app starts the bird. This page has its controls. */
 public final class MainActivity extends Activity {
+    /** Points. */
+    private static final int LOWEST_DOCK = 40;
+    private static final int HIGHEST_DOCK = 240;
+
     /** The one that is open, or null. */
     private static MainActivity open;
 
@@ -25,6 +30,9 @@ public final class MainActivity extends Activity {
     private Button main;
     private Button pause;
     private Button mute;
+    private TextView dockHelp;
+    private Button dock;
+    private SeekBar dockHeight;
     /** The user chose Quit here, so coming back to this page must not start the bird. */
     private boolean quit;
 
@@ -54,6 +62,31 @@ public final class MainActivity extends Activity {
         mute = button(page, view -> PetService.send(this, PetService.MUTE));
         text(page, "Tap the bird to surprise it. Rub it to pet it. Hold your finger on it to pick it up, "
                 + "then move it, drop it or throw it.\n\nIt is silent while your phone is on silent or vibrate.", 16);
+        dockHelp = text(page, "", 16);
+        dock = button(page, view -> openUsageAccess());
+        dock.setText("Let it walk on the Dock");
+        dockHeight = new SeekBar(this);
+        dockHeight.setMax(HIGHEST_DOCK - LOWEST_DOCK);
+        dockHeight.setContentDescription("Height of the Dock");
+        dockHeight.setProgress(getSharedPreferences("choices", MODE_PRIVATE)
+                .getInt(PetService.DOCK, PetService.DOCK_HEIGHT) - LOWEST_DOCK);
+        dockHeight.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean byUser) {
+                if (byUser) {
+                    getSharedPreferences("choices", MODE_PRIVATE).edit()
+                            .putInt(PetService.DOCK, LOWEST_DOCK + progress).apply();
+                    showDock(true);
+                }
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar bar) {}
+
+            @Override
+            public void onStopTrackingTouch(SeekBar bar) {}
+        });
+        page.addView(dockHeight);
         button(page, view -> share()).setText("Share a test report");
         text(page, Report.phone(), 13);
 
@@ -109,7 +142,22 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         open = null;
+        showDock(false);
         super.onPause();
+    }
+
+    private static void showDock(boolean shows) {
+        if (PetService.running != null) {
+            PetService.running.showDock(shows);
+        }
+    }
+
+    private void openUsageAccess() {
+        try {
+            startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+        } catch (ActivityNotFoundException e) {
+            dockHelp.setText("This phone has no page for this permission. Look for \"Usage access\" in its settings.");
+        }
     }
 
     private void show() {
@@ -122,6 +170,15 @@ public final class MainActivity extends Activity {
         main.setText(!allowed ? "Give permission" : service != null ? "Quit" : "Start");
         pause.setVisibility(service != null ? View.VISIBLE : View.GONE);
         mute.setVisibility(service != null ? View.VISIBLE : View.GONE);
+        boolean onDock = HomeWatcher.isAllowed(this);
+        dock.setVisibility(onDock ? View.GONE : View.VISIBLE);
+        dockHeight.setVisibility(onDock ? View.VISIBLE : View.GONE);
+        dockHelp.setText(onDock
+                ? "On the home screen, the bird walks on the Dock. If it stands too high or too low there, "
+                        + "move this:"
+                : "Optional: on the home screen, the bird can walk on the Dock. It has to know when you are there, "
+                        + "and Android calls that \"Usage access\". It lets ViPet see which app is open. ViPet only "
+                        + "checks whether that is the home screen, and keeps and sends nothing.");
         if (service != null) {
             pause.setText(service.isPaused() ? "Resume" : "Pause");
             mute.setText(service.isMuted() ? "Unmute" : "Mute");

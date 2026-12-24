@@ -27,6 +27,19 @@ process() {
 }
 cpu() { adb shell "cat /proc/$1/stat" | awk '{print $14 + $15}'; } # In hundredths of a second.
 
+# Waits until the bird stands still and says where.
+still() {
+    local before='' now
+    for _ in $(seq 20); do now=$(bird); [ "$now" != "$before" ] || break; before=$now; sleep 0.3; done
+    echo "$now"
+}
+# The lowest that the feet get in some seconds: the ground, because it flies for a few seconds at most.
+ground() {
+    local lowest=0 b
+    for _ in $(seq 8); do read -r _ _ _ b <<< "$(bird)"; [ "$b" -le "$lowest" ] || lowest=$b; sleep 0.7; done
+    echo "$lowest"
+}
+
 sdk=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
 adb install -r "$apk"
 adb logcat -c
@@ -43,10 +56,11 @@ adb shell input keyevent HOME
 sleep 2; shot 3-home
 pid=$(process); echo "process $pid"
 
-read -r l t r b <<< "$(bird)"; echo "bird at $l $t $r $b"
+floor=$(ground)
+read -r l t r b <<< "$(still)"; echo "bird at $l $t $r $b"
 x=$(((l + r) / 2)) y=$(((t + 2 * b) / 3))
 adb shell input tap $x $y; shot 4-tapped
-read -r l t r b <<< "$(bird)"; x=$(((l + r) / 2)) y=$(((t + 2 * b) / 3))
+read -r l t r b <<< "$(still)"; x=$(((l + r) / 2)) y=$(((t + 2 * b) / 3))
 # Hold it, carry it up, and look while it is up there.
 if [ "$sdk" -ge 26 ]; then
     adb shell input draganddrop $x $y $x $((y / 3)) 4000 & drag=$!
@@ -63,12 +77,39 @@ echo "after the drag: $(bird)"
 adb shell am start -W -n $app/.MainActivity
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1
-sleep 5; shot 7-turned; size=$(screen); read -r l t r b <<< "$(bird)"; echo "turned: $l $t $r $b on $size"
+sleep 5; shot 7-turned; size=$(screen); b=$(ground); echo "turned: ground at $b on $size"
 # The window ends a few pixels below the feet.
 [ "${size%x*}" -gt "${size#*x}" ] || fail 'the screen did not turn'
 [ "$b" -le $((${size#*x} + 10)) ] && [ "$b" -gt $((${size#*x} / 2)) ] || fail 'the bird is not on the ground of the turned screen'
 adb shell settings put system user_rotation 0
 sleep 3
+adb shell input keyevent HOME
+sleep 2
+
+# With Usage access, it walks on the Dock of the home screen, and only there.
+adb shell appops set $app GET_USAGE_STATS allow
+sleep 3; dock=$(ground); shot 9-dock
+echo "ground: $floor, on the Dock: $dock"
+[ "$dock" -lt $((floor - 100)) ] || fail 'it does not walk on the Dock'
+adb shell am start -W -n $app/.MainActivity
+sleep 3; inside=$(ground); shot 10-in-an-app
+[ "$inside" -gt $((floor - 20)) ] || fail 'it walks on a Dock that is not there'
+# A new contact opens the keyboard, in most versions after a tap on the name.
+adb shell settings put secure show_ime_with_hard_keyboard 1
+adb shell am start -W -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact
+sleep 5; shot 11-contact
+shown() { adb shell dumpsys input_method | grep -q 'mInputShown=true'; }
+if ! shown; then adb shell input tap 540 700; sleep 4; fi
+if shown; then
+    keyboard=$(ground); shot 12-keyboard
+    echo "on the keyboard: $keyboard"
+    [ "$keyboard" -lt $((floor - 300)) ] || fail 'the keyboard hides the bird'
+    adb shell input keyevent BACK
+    sleep 4; after=$(ground); echo "after the keyboard: $after"
+    [ "$after" -gt $((floor - 20)) ] || fail 'it does not come down after the keyboard'
+else
+    shot 12-no-keyboard; fail 'the test could not open a keyboard'
+fi
 adb shell input keyevent HOME
 sleep 2
 

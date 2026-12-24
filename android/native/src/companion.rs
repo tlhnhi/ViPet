@@ -13,6 +13,8 @@ const SLOP: f32 = 12.0;
 const MOST_DETAIL: f32 = 2.0;
 /// The same as the default on Windows.
 const VOLUME: u8 = 40;
+/// The bird stays down when there is less room than this above a higher ground.
+const LEAST_ROOM: f32 = 130.0;
 /// These need a mouse pointer or are never shown here, so they need no space in the window.
 const UNUSED: [&str; 2] = ["carry", "chase"];
 
@@ -86,9 +88,24 @@ impl Companion {
         (self.character.width as usize - 2 * side, bottom - top)
     }
 
-    /// After the screen was turned.
+    /// After the screen was turned, or when the ground is now a keyboard, the Dock, or the bottom again.
     pub fn set_area(&mut self, area: [f32; 4]) {
-        self.area = scaled(area, self.zoom);
+        let (old, new) = (self.area, scaled(area, self.zoom));
+        let scale = self.character.display_scale;
+        let turned = (old.left, old.right) != (new.left, new.right);
+        if !turned && new.ground < old.ground && new.ground - new.top < LEAST_ROOM * scale {
+            return;
+        }
+        self.area = new;
+        if !turned && (new.ground - old.ground).abs() > 4.0 * scale {
+            self.pet.ground_moved(&World {
+                area: new,
+                character: &self.character,
+                pointer: None,
+                pointer_busy: false,
+                ledges: &Vec::new,
+            });
+        }
     }
 
     pub fn set_paused(&mut self, paused: bool) {
@@ -365,6 +382,37 @@ mod tests {
             assert_eq!(bird.pet.y * bird.zoom, area[3]);
             assert!(step.x + bird.picture_size().0 as f32 * bird.zoom <= area[2] + 1.0);
         }
+    }
+
+    #[test]
+    fn a_keyboard_or_the_dock_becomes_its_ground_without_a_jump() {
+        let [left, top, right, bottom] = PHONE;
+        let mut bird = bird();
+        let mut last = bird.step(STEP).y;
+        for round in 0..40 {
+            // The first wait differs, so that it is standing, flying or falling when the ground moves.
+            for (ground, seconds) in [
+                (bottom, round as f32 * 0.7), (bottom - 850.0, 0.2), (bottom, 0.3), (bottom - 850.0, 9.0),
+                (bottom - 270.0, 9.0), (bottom, 9.0),
+            ] {
+                bird.set_area([left, top, right, ground]);
+                for i in 0..(seconds / STEP) as usize {
+                    let y = bird.step(STEP).y;
+                    assert!((y - last).abs() < 75.0, "round {round}: from {last} to {y} while {:?}", bird.pet.activity);
+                    last = y;
+                    if i > 300 {
+                        assert!(bird.pet.y * bird.zoom <= ground + 0.1, "round {round}: below the ground");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn it_stays_down_when_a_keyboard_leaves_no_room() {
+        let mut bird = Companion::new(3.0, 5, [0.0, 72.0, 2016.0, 1080.0]).unwrap();
+        bird.set_area([0.0, 72.0, 2016.0, 300.0]);
+        assert_eq!(bird.area.ground * bird.zoom, 1080.0);
     }
 
     #[test]
