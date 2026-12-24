@@ -9,6 +9,8 @@
 
 - The bird flies about twice as often
 - While the phone is upright, it flies in wide loops, up to the top of the screen
+- When the keyboard opens, the bird walks on top of it instead of standing on the keys
+- On the home screen, it can walk on the Dock. This is optional, needs Android's "Usage access", and has a setting for the height
 
 ## Android 0.1.0-alpha.1 (2026-12-24)
 

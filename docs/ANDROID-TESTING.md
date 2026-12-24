@@ -36,6 +36,8 @@ For each case, write **Pass**, **Fail** or **Skip**. For a fail, add what you sa
 | B9 | Hold your finger on it while it walks or flies | Come to your finger and be picked up |
 | B10 | Hold the phone upright and watch until it has flown three times (a few minutes) | Fly in wide loops, some of them high up the screen, turn around smoothly, and land at the bottom. Write down whether it flies too often, too rarely, or just right |
 | B11 | Turn the phone sideways and back (auto-rotate on, in an app that turns) | Stand at the bottom each time, and never get lost |
+| B12 ★ | In ViPet, tap **Let it walk on the Dock**, allow "Usage access" for ViPet, and go to the home screen | Walk just above the icons at the bottom within a few seconds. If it stands too high or too low, change the height in ViPet and write down whether that fixed it |
+| B13 | Open another app, then go back to the home screen | Walk at the bottom of the screen in the app, and on the Dock again at home |
 
 ## C. Controls and sound
 
@@ -56,16 +58,17 @@ Note the time and the battery level, start the bird, and use the phone as usual 
 
 | # | Do this | It should |
 |---|---|---|
-| D1 ★ | Use your usual apps: messages, browser, video, camera | Stay on top of them. The apps work normally and are not slower |
+| D1 ★ | Use your usual apps: browser, video, camera | Stay on top of them. The apps work normally and are not slower |
 | D2 ★ | Tap and scroll away from the bird | Never react to those touches, and never block them |
 | D3 | Tap right beside the bird, within a finger's width | Known limit: the bird may catch this tap. Write down whether it annoyed you |
-| D4 | Type something with the keyboard open | Let you type normally. The bird may cover some keys; write down whether it annoyed you |
+| D4 ★ | Open the keyboard in a browser, type something, then close the keyboard | Walk on top of the keyboard within a few seconds, and come down after you close it. The keyboard opens, types and closes as usual |
 | D5 | Open a fullscreen video or game | Known limit: it does not hide. Write down whether it annoyed you |
 | D6 ★ | Turn the screen off for 10 minutes, then on | Be back within a few seconds, without a jump or a sound while the screen was off |
 | D7 ★ | After the hour, look whether the bird is still there | Still be there, without you having started it again |
 | D8 ★ | Open Settings → Battery and find ViPet | Use only a few percent of what was used. Write down the number |
 | D9 | Swipe ViPet away from the recent apps | Stay on the screen, or come back by itself. On some phones it ends; write down which happens |
 | D10 | Restart the phone | Not come back by itself. This is not in this version yet |
+| D11 | Open Phone, Contacts and Messages, then leave them | Known limit: some of these apps hide everything that floats over them. Write down which ones hide the bird. It must be back when you leave them |
 
 ## E. The second bird
 
@@ -94,9 +97,9 @@ Phone and Android version:
 Bird(s) tested:
 
 A1    A2    A3    A4
-B1    B2    B3    B4    B5    B6    B7    B8    B9    B10   B11
+B1    B2    B3    B4    B5    B6    B7    B8    B9    B10   B11   B12   B13
 C1    C2    C3    C4    C5    C6    C7    C8
-D1    D2    D3    D4    D5    D6    D7    D8    D9    D10
+D1    D2    D3    D4    D5    D6    D7    D8    D9    D10   D11
 E1    E2    E3    E4
 
 Battery before and after the hour:
