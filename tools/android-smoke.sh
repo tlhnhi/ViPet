@@ -90,16 +90,22 @@ sleep 2
 adb shell appops set $app GET_USAGE_STATS allow
 sleep 3; dock=$(ground); shot 9-dock
 echo "ground: $floor, on the Dock: $dock"
-[ "$dock" -lt $((floor - 100)) ] || fail 'it does not walk on the Dock'
+[ "$dock" -lt $((floor - 80)) ] || fail 'it does not walk on the Dock'
 adb shell am start -W -n $app/.MainActivity
 sleep 3; inside=$(ground); shot 10-in-an-app
 [ "$inside" -gt $((floor - 20)) ] || fail 'it walks on a Dock that is not there'
-# A new contact opens the keyboard, in most versions after a tap on the name.
 adb shell settings put secure show_ime_with_hard_keyboard 1
-adb shell am start -W -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact
-sleep 5; shot 11-contact
 shown() { adb shell dumpsys input_method | grep -q 'mInputShown=true'; }
-if ! shown; then adb shell input tap 540 700; sleep 4; fi
+# The address of the small test browser. Contacts is the second choice: from about Android 12 it hides
+# all floating windows, and before that it may ask about accounts first.
+adb shell am start -W -n org.chromium.webview_shell/.WebViewBrowserActivity || true
+sleep 5; adb shell input tap 400 140; sleep 4; shot 11-browser
+if ! shown; then
+    adb shell am start -W -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact
+    sleep 5; shot 11-contact
+    if ! shown; then adb shell input tap 553 1053; sleep 3; fi
+    if ! shown; then adb shell input tap 540 700; sleep 4; fi
+fi
 if shown; then
     keyboard=$(ground); shot 12-keyboard
     echo "on the keyboard: $keyboard"

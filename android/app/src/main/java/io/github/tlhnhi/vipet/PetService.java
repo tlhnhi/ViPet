@@ -43,7 +43,7 @@ public final class PetService extends Service {
     static final String QUIT = "quit";
     /** How high the Dock is, in points. Android does not tell, so the user can change it. */
     static final String DOCK = "dock";
-    static final int DOCK_HEIGHT = 96;
+    static final int DOCK_HEIGHT = 64;
 
     private static final String CHANNEL = "bird";
     private static final int NOTIFICATION = 1;
