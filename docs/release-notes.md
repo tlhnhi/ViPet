@@ -1,6 +1,6 @@
 A small lovebird that lives on your Windows desktop or Android phone. Free, open source, no account, no internet use.
 
-**New in this version:** Windows and Android now come in one release. On Windows, the bird flies more often. See [all changes](https://github.com/tlhnhi/ViPet/blob/main/CHANGELOG.md).
+**New in this version:** the first official version for Android, in one release with Windows. The bird flies more often, on both. See [all changes](https://github.com/tlhnhi/ViPet/blob/main/CHANGELOG.md).
 
 ## Windows
 

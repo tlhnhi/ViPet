@@ -1,21 +1,21 @@
 # Changelog
 
-## 2.0.0 (not released yet)
+## 2.0.0 (2026-12-24)
 
-ViPet for Windows and for Android now come together, with the same version.
+ViPet for Windows and for Android now come together, with the same version. This is the first official version for Android, with the masked and the euwing lovebird.
 
-- Windows: the bird flies more often
-- Windows: on a monitor that is higher than it is wide, it flies in wide loops, high up the screen
-- Android: the same as Android 1.0.0. It installs over that version and keeps your settings
+Windows:
 
-## Android 1.0.0 (2026-12-24)
+- The bird flies more often
+- On a monitor that is higher than it is wide, it flies in wide loops, high up the screen
 
-First official version for Android, with the masked and the euwing lovebird. Since the test version:
+Android, since the test version:
 
 - The bird flies about twice as often
 - While the phone is upright, it flies in wide loops, up to the top of the screen
 - When the keyboard opens, the bird walks on top of it instead of standing on the keys
 - On the home screen, it can walk on the Dock. This is optional, needs Android's "Usage access", and has a setting for the height
+- It installs over earlier versions and keeps your settings
 
 ## Android 0.1.0-alpha.1 (2026-12-24)
 
