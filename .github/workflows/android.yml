@@ -55,6 +55,7 @@ jobs:
         include:
           - { api: 24, character: masked-lovebird }
           - { api: 28, character: euwing-lovebird }
+          - { api: 30, character: euwing-lovebird }
           - { api: 34, character: masked-lovebird }
     steps:
       - uses: actions/checkout@v7

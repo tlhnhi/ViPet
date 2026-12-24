@@ -48,8 +48,6 @@ public final class PetService extends Service {
     private static final String CHANNEL = "bird";
     private static final int NOTIFICATION = 1;
     private static final int LOOK_FOR_HOME = 1000;
-    /** Points. Less than this at the bottom is a navigation bar, more is a keyboard. */
-    private static final int LOWEST_KEYBOARD = 100;
 
     /** The one that is running, or null. For the main thread only. */
     static PetService running;
@@ -64,8 +62,9 @@ public final class PetService extends Service {
     private Display display;
     private WindowManager.LayoutParams place;
     private BirdView view;
-    /** Invisible, as high as the screen and one pixel wide: Android tells it where the keyboard is. */
+    /** Invisible, as high as the screen and one pixel wide: it learns where the bars and the keyboard are. */
     private View feeler;
+    private KeyboardHeight keyboard;
     private HomeWatcher homeWatcher;
     private boolean home;
     /** The user is choosing the height of the Dock, so the bird shows it. */
@@ -112,6 +111,7 @@ public final class PetService extends Service {
         choices = getSharedPreferences("choices", MODE_PRIVATE);
         speaker = new Speaker(this);
         homeWatcher = new HomeWatcher(this);
+        keyboard = new KeyboardHeight(this);
         IntentFilter screen = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         screen.addAction(Intent.ACTION_SCREEN_ON);
         registerReceiver(screenChanged, screen);
@@ -209,6 +209,7 @@ public final class PetService extends Service {
         }
         view = new BirdView(context);
         takeStep();
+        addFeeler(context, type); // First, so that the bird is above it.
         try {
             windows.addView(view, place);
         } catch (WindowManager.BadTokenException | SecurityException e) {
@@ -216,14 +217,12 @@ public final class PetService extends Service {
             view = null;
             return false;
         }
-        addFeeler(context, type);
         view.post(this::updateArea); // Older versions tell the exact area only once there is a window.
         lookForHome();
         return true;
     }
 
     @SuppressLint("RtlHardcoded")
-    @SuppressWarnings("deprecation") // ADJUST_RESIZE is how versions before Android 11 tell about the keyboard.
     private void addFeeler(Context context, int type) {
         WindowManager.LayoutParams thin = new WindowManager.LayoutParams(
                 1, WindowManager.LayoutParams.MATCH_PARENT, type,
@@ -233,9 +232,10 @@ public final class PetService extends Service {
                 PixelFormat.TRANSLUCENT);
         thin.gravity = Gravity.LEFT | Gravity.TOP;
         thin.alpha = 0; // Android 12 blocks touches that go through a window that can be seen.
-        thin.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
         thin.setTitle("ViPet feeler");
         if (Build.VERSION.SDK_INT >= 30) {
+            // Android tells only the windows behind the keyboard where it is. This puts the feeler there.
+            thin.flags |= WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
             thin.setFitInsetsTypes(0);
             thin.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         }
@@ -243,7 +243,7 @@ public final class PetService extends Service {
         try {
             windows.addView(added, thin);
         } catch (WindowManager.BadTokenException | SecurityException e) {
-            Report.log(this, "no keyboard detection: " + e.getMessage());
+            Report.log(this, "no feeler: " + e.getMessage());
             return;
         }
         feeler = added;
@@ -315,8 +315,7 @@ public final class PetService extends Service {
                 area = visible;
             }
         }
-        boolean keyboard = area.bottom < size.y - points(LOWEST_KEYBOARD);
-        area.bottom = findGround(area, keyboard ? size.y : area.bottom, area.bottom);
+        area.bottom = findGround(area, area.bottom, area.bottom - keyboard.now());
         return area;
     }
 
