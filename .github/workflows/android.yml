@@ -1,0 +1,103 @@
+# Builds the Android apps and tries them on emulators. A tag such as android-v1.0.0 also
+# puts them in a DRAFT release, or a pre-release for a tag such as android-v1.1.0-alpha.1. Nothing is public until someone publishes that draft.
+name: Android
+on:
+  push:
+    branches: [main, android]
+    tags: ["android-v*"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: 8.14.3
+      - name: Check that the tag matches the version in build.gradle
+        if: github.ref_type == 'tag'
+        run: grep -F "versionName '${GITHUB_REF_NAME#android-v}'" android/app/build.gradle
+      - run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+      - name: Build
+        shell: pwsh
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          VIPET_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if (-not $env:ANDROID_NDK_HOME) { $env:ANDROID_NDK_HOME = $env:ANDROID_NDK_LATEST_HOME }
+          if ($env:KEYSTORE) {
+            $env:VIPET_KEYSTORE = "$env:RUNNER_TEMP/vipet.p12"
+            [IO.File]::WriteAllBytes($env:VIPET_KEYSTORE, [Convert]::FromBase64String($env:KEYSTORE))
+          } elseif ($env:GITHUB_REF_TYPE -eq 'tag') { throw 'A release needs the ANDROID_KEYSTORE secret.' }
+          ./tools/package-android.ps1
+      - name: Show who signed the apps
+        run: |
+          for apk in dist-android/*.apk; do
+            "$(ls -d $ANDROID_HOME/build-tools/* | tail -1)/apksigner" verify --min-sdk-version 21 --print-certs "$apk"
+          done
+      - uses: actions/upload-artifact@v5
+        with:
+          name: apks
+          path: dist-android
+  try:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 24, character: masked-lovebird }
+          - { api: 28, character: euwing-lovebird }
+          - { api: 30, character: euwing-lovebird }
+          - { api: 34, character: masked-lovebird }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v6
+        with:
+          name: apks
+          path: dist-android
+      - name: Let the emulator use the processor directly
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: bash tools/android-smoke.sh dist-android/ViPet-${{ matrix.character }}.apk screenshots
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: emulator-${{ matrix.api }}
+          path: screenshots
+  release:
+    if: github.ref_type == 'tag'
+    needs: [build, try]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v6
+        with:
+          name: apks
+          path: dist-android
+      - name: Create the draft release
+        run: |
+          version=${GITHUB_REF_NAME#android-v} title="ViPet for Android ${GITHUB_REF_NAME#android-v}" kind=
+          case $version in *-*) title="$title (test version)" kind=--prerelease ;; esac
+          # Never the latest release: that is the Windows version.
+          gh release create "$GITHUB_REF_NAME" dist-android/* --draft $kind --latest=false --verify-tag \
+            --title "$title" --notes-file docs/release-notes-android.md

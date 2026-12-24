@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+- The bird flies more often
+- On a monitor that is higher than it is wide, it flies in wide loops, high up the screen
+
+## Android 1.0.0 (2026-12-24)
+
+First official version for Android, with the masked and the euwing lovebird. Since the test version:
+
+- The bird flies about twice as often
+- While the phone is upright, it flies in wide loops, up to the top of the screen
+- When the keyboard opens, the bird walks on top of it instead of standing on the keys
+- On the home screen, it can walk on the Dock. This is optional, needs Android's "Usage access", and has a setting for the height
+
+## Android 0.1.0-alpha.1 (2026-12-24)
+
+First test version for Android, with the masked and the euwing lovebird. Nothing changes on Windows.
+
+- The bird walks, flies, sings and naps on top of other apps
+- Tap, rub, or hold your finger on it to surprise it, pet it, or pick it up
+- Pause, mute and quit in the notification and in the app
+
 ## 1.1.0 (2026-12-23)
 
 - A third bird, as its own program: a parblue euwing lovebird, light blue with a yellow head and chest and blue wings

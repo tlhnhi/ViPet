@@ -1,20 +1,12 @@
-//! Builds one character into the program: the folder in `characters` that the
-//! VIPET_CHARACTER environment variable names, or the masked lovebird.
-//! Also embeds its icon (made from its first idle frame if it has no icon.ico), the version details, and the manifest, which gives the
-//! settings window the current Windows look.
+//! Embeds the icon of the built-in character (made from its first idle frame if it has no icon.ico),
+//! the version details, and the manifest, which gives the settings window the current Windows look.
+//! `core/build.rs` builds in the character itself.
 
-use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
+/// The same as in `core/build.rs`.
 const DEFAULT_CHARACTER: &str = "masked-lovebird";
-
-fn files_in(folder: &Path, found: &mut Vec<PathBuf>) {
-    for entry in fs::read_dir(folder).unwrap_or_else(|e| panic!("cannot read {}: {e}", folder.display())) {
-        let path = entry.unwrap().path();
-        if path.is_dir() { files_in(&path, found) } else { found.push(path) }
-    }
-}
 
 /// Makes an icon from a PNG: what is drawn in it, without the empty space around, in a square.
 fn icon_from(picture: &Path) -> Vec<u8> {
@@ -97,17 +89,6 @@ fn main() {
     println!("cargo:rerun-if-changed={}", character.display());
     println!("cargo:rerun-if-changed=vipet.manifest");
 
-    let mut files = Vec::new();
-    files_in(&character, &mut files);
-    files.retain(|file| *file != icon);
-    files.sort();
-    let mut code = String::from("&[\n");
-    for file in files {
-        let inside = file.strip_prefix(&character).unwrap().to_str().expect("a plain file name").replace('\\', "/");
-        writeln!(code, "({inside:?}, include_bytes!({file:?})),").unwrap();
-    }
-    code.push(']');
-    fs::write(out.join("built_in.rs"), code).unwrap();
     if !icon.is_file() {
         icon = out.join("icon.ico");
         fs::write(&icon, icon_from(&character.join("idle/00.png"))).unwrap();

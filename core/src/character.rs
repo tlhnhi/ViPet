@@ -191,6 +191,10 @@ impl Character {
         })
     }
 
+    pub fn animations(&self) -> impl Iterator<Item = (&str, &Animation)> {
+        self.animations.iter().map(|(name, animation)| (name.as_str(), animation))
+    }
+
     pub fn has(&self, name: &str) -> bool {
         self.animations.contains_key(name)
     }
@@ -316,7 +320,7 @@ mod tests {
     const RELEASED: [&str; 3] = ["euwing-lovebird", "green-lovebird", "masked-lovebird"];
 
     fn project_characters() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("characters")
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../characters")
     }
 
     fn bundled(name: &str, scale: f32) -> Character {
