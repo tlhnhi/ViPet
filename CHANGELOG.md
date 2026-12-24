@@ -1,5 +1,13 @@
 # Changelog
 
+## Android 0.1.0-alpha.1 (2026-12-24)
+
+First test version for Android, with the masked and the euwing lovebird. Nothing changes on Windows.
+
+- The bird walks, flies, sings and naps on top of other apps
+- Tap, rub, or hold your finger on it to surprise it, pet it, or pick it up
+- Pause, mute and quit in the notification and in the app
+
 ## 1.1.0 (2026-12-23)
 
 - A third bird, as its own program: a parblue euwing lovebird, light blue with a yellow head and chest and blue wings

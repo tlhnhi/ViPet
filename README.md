@@ -19,6 +19,10 @@ ViPet is one file. There is nothing to install. You need 64-bit Windows 10 (vers
 
 The settings window opens each time you start ViPet. If you do not see it, look behind your other windows. Close it when you are done; the bird stays.
 
+### On Android
+
+There is an early **test version** for phones with Android 5 or later, with the masked and the euwing lovebird. Look for the newest pre-release named **ViPet for Android** on the [releases page](../../releases); its page explains how to install it. [docs/ANDROID-TESTING.md](docs/ANDROID-TESTING.md) has test cases for anyone who wants to help. The rest of this page is about Windows.
+
 ## Controls
 
 | To do this | Do this |
@@ -132,7 +136,9 @@ Each program has one character built in: the one in `characters` that the `VIPET
 
 [CHANGELOG.md](CHANGELOG.md) lists what changed. [docs/RELEASING.md](docs/RELEASING.md) explains how to publish a version.
 
-Code layout: `src/behavior.rs` decides what the pet does, `src/scenery.rs` finds window edges to stand on, `src/character.rs` loads artwork and sounds, `src/settings.rs` keeps the user's choices, and `src/platform/` holds everything specific to Windows.
+Code layout: `core/` is what every system shares: `behavior.rs` decides what the pet does, `scenery.rs` finds window edges to stand on, `character.rs` loads artwork and sounds, and `settings.rs` keeps the user's choices. `src/platform/` holds everything specific to Windows.
+
+`android/` has the Android app: `android/native` is its Rust half, and `android/app` the Java half. GitHub builds it and tries it on emulators, so you need no Android tools; to build it yourself, see the top of `tools/package-android.ps1`.
 
 ## License and credits
 
