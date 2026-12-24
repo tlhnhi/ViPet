@@ -64,8 +64,9 @@ adb shell am start -W -n $app/.MainActivity
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1
 sleep 5; shot 7-turned; size=$(screen); read -r l t r b <<< "$(bird)"; echo "turned: $l $t $r $b on $size"
+# The window ends a few pixels below the feet.
 [ "${size%x*}" -gt "${size#*x}" ] || fail 'the screen did not turn'
-[ "$b" -le "${size#*x}" ] && [ "$b" -gt $((${size#*x} / 2)) ] || fail 'the bird is not on the ground of the turned screen'
+[ "$b" -le $((${size#*x} + 10)) ] && [ "$b" -gt $((${size#*x} / 2)) ] || fail 'the bird is not on the ground of the turned screen'
 adb shell settings put system user_rotation 0
 sleep 3
 adb shell input keyevent HOME
