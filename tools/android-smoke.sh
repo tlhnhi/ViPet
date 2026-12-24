@@ -73,11 +73,18 @@ adb shell input keyevent HOME
 sleep 2
 
 awake=$(cpu "$pid"); sleep 15; awake=$(($(cpu "$pid") - awake))
-adb shell input keyevent SLEEP; sleep 2
-dark=$(cpu "$pid"); sleep 15; dark=$(($(cpu "$pid") - dark))
-adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard || true
-sleep 3; shot 8-woken
-echo "CPU in 15 seconds: $((awake * 10)) ms with the screen on, $((dark * 10)) ms with it off"
+echo "CPU in 15 seconds: $((awake * 10)) ms with the screen on"
+# Emulators before Android 7.1 often freeze as a whole when their screen goes off and on, also without ViPet.
+dark=0
+if [ "$sdk" -ge 25 ]; then
+    adb shell input keyevent SLEEP; sleep 2
+    dark=$(cpu "$pid"); sleep 15; dark=$(($(cpu "$pid") - dark))
+    adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard || true
+    sleep 3; shot 8-woken
+    echo "CPU in 15 seconds: $((dark * 10)) ms with the screen off"
+else
+    echo 'SKIPPED: the screen going off and on'
+fi
 adb shell dumpsys meminfo $app | grep -E 'TOTAL|Native Heap|Dalvik Heap' | head -4 || true
 [ "$dark" -le 5 ] || fail 'the bird works while the screen is off'
 [ "$(process)" = "$pid" ] || fail 'the app ended or started again'
