@@ -1,5 +1,5 @@
-# Builds the Android apps and tries them on emulators. A tag such as android-v0.1.0-alpha.1 also
-# puts them in a DRAFT pre-release. Nothing is public until someone publishes that draft.
+# Builds the Android apps and tries them on emulators. A tag such as android-v1.0.0 also
+# puts them in a DRAFT release, or a pre-release for a tag such as android-v1.1.0-alpha.1. Nothing is public until someone publishes that draft.
 name: Android
 on:
   push:
@@ -94,7 +94,10 @@ jobs:
         with:
           name: apks
           path: dist-android
-      - name: Create the draft pre-release
-        run: >
-          gh release create "$GITHUB_REF_NAME" dist-android/* --draft --prerelease --latest=false --verify-tag
-          --title "ViPet for Android ${GITHUB_REF_NAME#android-v} (test version)" --notes-file docs/release-notes-android.md
+      - name: Create the draft release
+        run: |
+          version=${GITHUB_REF_NAME#android-v} title="ViPet for Android ${GITHUB_REF_NAME#android-v}" kind=
+          case $version in *-*) title="$title (test version)" kind=--prerelease ;; esac
+          # Never the latest release: that is the Windows version.
+          gh release create "$GITHUB_REF_NAME" dist-android/* --draft $kind --latest=false --verify-tag \
+            --title "$title" --notes-file docs/release-notes-android.md

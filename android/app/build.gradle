@@ -13,8 +13,8 @@ android {
         minSdk 21
         targetSdk 35
         // Raise both for every version that testers get.
-        versionCode 2
-        versionName '0.1.0-alpha.2'
+        versionCode 3
+        versionName '1.0.0'
         buildConfigField 'String', 'CHARACTER', "\"$character\""
     }
     buildFeatures { buildConfig true }

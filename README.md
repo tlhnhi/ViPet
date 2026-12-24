@@ -2,7 +2,7 @@
 
 ![A cartoon lovebird walking, singing, playing with a ball, showing hearts, and sleeping](assets/banner.png)
 
-A small lovebird that lives on your Windows desktop, in blue, green, or yellow and blue. It walks and hops along your taskbar, flies around, perches on your windows, sings, plays with its ball, and takes naps. It also likes attention, and you choose how much.
+A small lovebird that lives on your Windows desktop or [Android phone](#on-android), in blue, green, or yellow and blue. It walks and hops along your taskbar, flies around, perches on your windows, sings, plays with its ball, and takes naps. It also likes attention, and you choose how much.
 
 ViPet is free and open source. It has no account, ads, or tracking, and it never uses the internet.
 
@@ -21,7 +21,15 @@ The settings window opens each time you start ViPet. If you do not see it, look 
 
 ### On Android
 
-There is an early **test version** for phones with Android 5 or later, with the masked and the euwing lovebird. Look for the newest pre-release named **ViPet for Android** on the [releases page](../../releases); its page explains how to install it. [docs/ANDROID-TESTING.md](docs/ANDROID-TESTING.md) has test cases for anyone who wants to help. The rest of this page is about Windows.
+For phones with Android 5 or later, with the masked or the euwing lovebird.
+
+1. On your phone, open [ViPet for Android](../../releases/tag/android-v1.0.0) and download one bird: `ViPet-masked-lovebird.apk` or `ViPet-euwing-lovebird.apk`. Installing the other one later replaces it.
+2. Open the file. Android asks whether your browser may install apps; allow it. If Play Protect warns about an unknown app, choose to install anyway.
+3. Open **ViPet** and give it permission to display over other apps.
+
+Tap the bird, rub it, or hold your finger on it to pick it up. It walks along the bottom of the screen, and on top of the keyboard when that is open. To let it walk on the Dock of the home screen, tap **Let it walk on the Dock** in ViPet and allow "Usage access". That is optional: ViPet uses it only to know whether the home screen is open. Pause, mute and quit are in the notification and in the app.
+
+Some apps, such as Contacts on newer versions of Android, hide everything that floats over them, and the bird with it. [docs/ANDROID-TESTING.md](docs/ANDROID-TESTING.md) has test cases for anyone who wants to help. The rest of this page is about Windows.
 
 ## Controls
 

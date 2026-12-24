@@ -32,12 +32,12 @@
 
 A release has the masked, the green and the euwing lovebird. To add another bird, add it to the default list at the top of `tools/package.ps1` and to `RELEASED` in the tests of `src/character.rs`, and mention it in `README.md`, `CHANGELOG.md` and `docs/release-notes.md`.
 
-## Test versions for Android
+## Every Android version
 
-1. Raise `versionCode` and `versionName` in `android/app/build.gradle`, and update `CHANGELOG.md`, `docs/release-notes-android.md` and the version in `docs/ANDROID-TESTING.md`.
+1. Raise `versionCode` and `versionName` in `android/app/build.gradle`, and update `CHANGELOG.md`, `docs/release-notes-android.md`, the version in `docs/ANDROID-TESTING.md`, and the download link in `README.md`.
 2. Commit, push, and wait until the **Android** check is green. It also tries the apps on emulators; their screenshots are in its artifacts.
-3. Push a tag with that version, such as `android-v0.1.0-alpha.1`. Do not use `v…`, which releases the Windows programs.
-4. The workflow makes a **draft** pre-release. Publish it with **Set as a pre-release** on, so that Windows stays the latest release.
+3. Push a tag with that version, such as `android-v1.0.0`, or `android-v1.1.0-alpha.1` for a test version. Do not use `v…`, which releases the Windows programs.
+4. The workflow makes a **draft** release, or a pre-release for a test version. Publish it with **Set as the latest release** off, because the download link for Windows leads to the latest release.
 
 The repository secrets `ANDROID_KEYSTORE` (the PKCS12 file as base64) and `ANDROID_KEYSTORE_PASSWORD` sign the apps. Keep a private backup of both: without that key, nobody can publish an update that installs over an existing app.
 
