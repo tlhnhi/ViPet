@@ -226,7 +226,11 @@ if [ "$sdk" -ge 25 ]; then
     for _ in $(seq 4); do annoy; sleep 2; heard=$(sounds); [ -z "$heard" ] || break; done
     [ -n "$heard" ] || fail 'the bird hangs after it came back'
     # A phone may freeze the app before the minute is over. Then it goes as soon as it can.
-    adb root; sleep 3; adb wait-for-device
+    # Getting the rights to freeze it restarts the connection, and adb may call that an error.
+    for _ in $(seq 5); do
+        adb root || true; sleep 3; adb wait-for-device || true
+        [ "$(adb shell id -u | tr -d '\r')" != 0 ] || break
+    done
     frozen=$(process); adb shell input keyevent SLEEP; sleep 3
     adb shell kill -STOP "$frozen"; sleep 65; [ -n "$(bird)" ] || fail 'the test did not freeze the app'
     adb shell input keyevent WAKEUP; adb shell kill -CONT "$frozen"; adb shell wm dismiss-keyguard || true
