@@ -34,6 +34,13 @@ impl Feather {
         Self { x: middle.0 - size.0 / 2.0, y: middle.1 - size.1 / 2.0, lowest: ground - size.1, age: 0.0 }
     }
 
+    /// Call this when the ground is this much lower, or higher if it is negative.
+    /// Returns whether the feather is still above it.
+    pub fn ground_moved(&mut self, change: f32) -> bool {
+        self.lowest += change;
+        self.y <= self.lowest
+    }
+
     /// Returns whether it is still there.
     pub fn update(&mut self, dt: f32, scale: f32) -> bool {
         self.age += dt;
@@ -70,5 +77,16 @@ mod tests {
         assert_eq!((feather.y, feather.opacity()), (280.0, 0.0));
         assert!((10.0..40.0).contains(&(right - left)), "sways {}", right - left);
         assert!(steps < 220, "{steps} steps");
+    }
+
+    #[test]
+    fn a_feather_falls_on_when_the_ground_drops_and_is_gone_when_it_rises_past_it() {
+        let mut feather = Feather::new((500.0, 100.0), (30.0, 20.0), 120.0);
+        feather.update(1.0, 1.0);
+        assert_eq!(feather.y, 100.0);
+        assert!(feather.ground_moved(50.0));
+        feather.update(1.0, 1.0);
+        assert_eq!(feather.y, 148.0);
+        assert!(!feather.ground_moved(-50.0));
     }
 }

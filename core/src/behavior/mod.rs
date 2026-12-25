@@ -256,7 +256,6 @@ impl Pet {
         self.elapsed = 0.0;
         self.next_ledge_check = self.clock;
         self.next_sound = 0.0;
-        self.feather_is_loose = false;
     }
 
     pub fn take_events(&mut self) -> Vec<Event> {

@@ -130,7 +130,7 @@ impl Companion {
             return;
         }
         self.area = new;
-        if turned {
+        if turned || self.feather.as_mut().is_some_and(|feather| !feather.ground_moved(new.ground - old.ground)) {
             self.feather = None;
         }
         if !turned && (new.ground - old.ground).abs() > 4.0 * scale {
@@ -214,7 +214,8 @@ impl Companion {
             self.pet.drag_to(at.0 + offset.0, at.1 + offset.1);
         }
 
-        let scale = self.character.scale;
+        // The feather of a small bird does not fall slower, or it would fade before it is down.
+        let scale = self.character.scale.max(self.character.display_scale);
         if self.feather.as_mut().is_some_and(|feather| !feather.update(dt, scale)) {
             self.feather = None;
         }
@@ -562,6 +563,42 @@ mod tests {
             forget(&mut bird);
             assert_eq!(bird.step(STEP).feather, None);
         }
+    }
+
+    #[test]
+    fn a_feather_follows_the_ground() {
+        let [left, top, right, bottom] = PHONE;
+        let keyboard = [left, top, right, bottom - 800.0];
+        let mut bird = bird();
+        bird.set_paused(true);
+        bird.set_area(keyboard);
+        run(&mut bird, 5.0);
+        let size = (bird.feather_size().0 as f32, bird.feather_size().1 as f32);
+        let ground = bird.area.ground;
+        bird.feather = Some(Feather::new((100.0, ground - 20.0), size, ground));
+        run(&mut bird, 2.0);
+        let lying = bird.step(STEP).feather.unwrap().1;
+        bird.set_area(PHONE);
+        run(&mut bird, 1.0);
+        assert!(bird.step(STEP).feather.unwrap().1 > lying + 50.0, "it falls on");
+        bird.set_area(keyboard);
+        assert!(bird.step(STEP).feather.is_none(), "not on the keyboard");
+    }
+
+    #[test]
+    fn the_feather_of_the_smallest_bird_falls_as_fast_as_that_of_the_largest() {
+        let fallen = |size: i32| {
+            let mut bird = bird();
+            bird.set_size(size).unwrap();
+            bird.set_paused(true);
+            run(&mut bird, 3.0);
+            bird.feather = Some(Feather::new((100.0, 100.0), (10.0, 10.0), bird.area.ground));
+            let first = bird.step(STEP).feather.unwrap().1;
+            run(&mut bird, 5.0);
+            bird.step(STEP).feather.unwrap().1 - first
+        };
+        let (small, large) = (fallen(50), fallen(100));
+        assert!((small - large).abs() < 10.0 && large > 600.0, "{small} and {large}");
     }
 
     #[test]

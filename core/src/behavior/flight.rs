@@ -125,8 +125,9 @@ impl Pet {
         } else {
             None
         };
-        // On a wide screen, not when a window that moves startles it.
-        let soars = self.is_standing() && (world.is_upright() || avoid.is_none());
+        // On a wide screen, not when it is annoyed or a window that moves startles it.
+        let escapes = avoid.is_some() || self.activity == Activity::Annoyed;
+        let soars = self.is_standing() && (world.is_upright() || !escapes);
         let (low, high) = world.walkway(perch);
         let mut x = self.rng.range(low, high);
         for _ in 0..4 {
@@ -158,10 +159,13 @@ impl Pet {
         let (from, to) = (flight.from, flight.to);
         let room = from.1.min(to.1) - (world.area.top + HEADROOM * world.scale());
         let (least, highest) = (flight.arc, from.1.min(to.1) - room * part);
-        for _ in 0..4 {
+        for _ in 0..40 {
             // Between the ground and a window, the top is not in the middle, so this comes closer each time.
             let top = (0..=32).map(|i| flight.at(i as f32 / 32.0).1).fold(f32::INFINITY, f32::min);
             flight.arc = (flight.arc + top - highest).max(least);
+            if (top - highest).abs() < 0.5 {
+                break;
+            }
         }
         // It swings the furthest after a quarter and three quarters of the way.
         let (first, last) = (from.0 + (to.0 - from.0) * 0.25, from.0 + (to.0 - from.0) * 0.75);
@@ -193,8 +197,9 @@ impl Pet {
         let (mut x, y) = flight.at(ease(p));
         if flight.sway != 0.0 {
             // Its loop may go a little past the side, and it turns around on the way.
+            // On a window it can stand closer to the side than on the ground.
             let (low, high) = world.walkway(None);
-            x = x.clamp(low, high);
+            x = x.clamp(low.min(from.0).min(to.0), high.max(from.0).max(to.0));
             if (x - self.x).abs() > 0.1 {
                 self.faces_left = x < self.x;
             }

@@ -1029,6 +1029,68 @@ fn flies_high_between_the_ground_and_a_window() {
 }
 
 #[test]
+fn flies_high_between_the_ground_and_a_window_near_the_top() {
+    // More often than elsewhere, because even its lowest flights take it past most of the little room up there.
+    flies_high(1920.0, 1040.0, 100, &[Ledge { window: 7, origin: 300.0, left: 300.0, right: 1500.0, y: 200.0 }], 0.8);
+}
+
+#[test]
+fn takes_off_from_a_window_at_the_side_without_a_jump() {
+    let ledge = Ledge { window: 7, origin: 0.0, left: 0.0, right: 900.0, y: 500.0 };
+    for size in [50, 100] {
+        let c = sized(size);
+        for seed in 1..=200 {
+            let mut pet = Pet::new(&AREA, &c, Rng::new(seed));
+            pet.perch = Some(ledge);
+            let ledges = || vec![ledge];
+            let world = World { area: AREA, character: &c, pointer: None, pointer_busy: false, ledges: &ledges };
+            (pet.x, pet.y) = (world.walkway(pet.perch).0, ledge.y);
+            let before = pet.x;
+            pet.begin(Activity::Idle, 1.0);
+            pet.fly_somewhere(&world, None);
+            pet.update(STEP, &world);
+            assert!((pet.x - before).abs() < 6.0, "size {size}, seed {seed}: from {before} to {}", pet.x);
+        }
+    }
+}
+
+#[test]
+fn an_annoyed_bird_stays_low_on_a_wide_screen() {
+    let c = green_lovebird();
+    let area = Area { left: 0.0, right: 1920.0, top: 0.0, ground: 1040.0 };
+    let world = World { area, character: &c, pointer: None, pointer_busy: false, ledges: &Vec::new };
+    for seed in 1..=50 {
+        let mut pet = Pet::new(&area, &c, Rng::new(seed));
+        pet.begin(Activity::Annoyed, 1.0);
+        pet.fly_somewhere(&world, None);
+        let mut highest = area.ground;
+        while pet.activity == Activity::Fly {
+            pet.update(STEP, &world);
+            highest = highest.min(pet.y);
+        }
+        assert!(area.ground - highest < 100.0 * c.scale, "seed {seed}: {highest}");
+    }
+}
+
+#[test]
+fn a_loose_feather_survives_being_picked_up() {
+    let c = green_lovebird();
+    let world = World { area: AREA, character: &c, pointer: None, pointer_busy: false, ledges: &Vec::new };
+    let mut pet = Pet::new(&AREA, &c, Rng::new(3));
+    (pet.clingy, pet.sheds) = (Clingy::Off, true);
+    pet.fly_somewhere(&world, None);
+    pet.shed(1.0, c.scale);
+    pet.grab();
+    pet.release(&c);
+    assert!(pet.take_events().is_empty() && pet.feather_is_loose);
+    pet.fly_somewhere(&world, None);
+    for _ in 0..600 {
+        pet.update(STEP, &world);
+    }
+    assert!(pet.take_events().iter().any(|e| matches!(e, Event::Feather { .. })));
+}
+
+#[test]
 fn flies_high_as_a_small_bird_on_a_tablet() {
     flies_high(800.0, 1200.0, 50, &[], 0.85);
 }
