@@ -60,7 +60,9 @@ final class Report {
     }
 
     static String text(Context context) {
-        StringBuilder text = new StringBuilder(phone()).append("\n\nEvents:\n").append(read(file(context, "log.txt")));
+        PetService service = PetService.running;
+        StringBuilder text = new StringBuilder(phone())
+                .append("\nSound: ").append(service == null ? "no bird" : service.describeSound()).append("\n\nEvents:\n").append(read(file(context, "log.txt")));
         if (Build.VERSION.SDK_INT >= 30) {
             text.append("\nHow Android ended it:\n");
             ActivityManager manager = context.getSystemService(ActivityManager.class);

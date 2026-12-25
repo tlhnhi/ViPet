@@ -1,6 +1,6 @@
 # Testing ViPet on an Android phone
 
-For version **2.0.0**. You need only the phone: everything is downloaded from GitHub. Plan about 40 minutes, plus one hour in which you use the phone as usual (part D).
+For version **2.1.0**. You need only the phone: everything is downloaded from GitHub. Plan about 40 minutes, plus one hour in which you use the phone as usual (part D).
 
 **Short on time?** Do the cases marked ★ first.
 
@@ -28,13 +28,13 @@ For each case, write **Pass**, **Fail** or **Skip**. For a fail, add what you sa
 | B1 ★ | Go to the home screen and watch for two minutes | Walk, hop, fly, rest or sing by itself, smoothly |
 | B2 ★ | Look at its feet while it stands | Stand just above the navigation bar or the bottom edge: not cut off, and not floating high above it |
 | B3 | Tap it once | Look surprised and make a sound |
-| B4 | Tap it three times quickly | Get annoyed, then fly away |
+| B4 ★ | Tap it three times quickly | Get annoyed, fly away and lose a feather. The feather sways down, stays on the ground for some seconds and fades away. Taps on it reach the app behind it |
 | B5 ★ | Rub your finger back and forth over it for two seconds, starting at once | Show hearts. It must not be picked up |
 | B6 ★ | Rest your finger on it for half a second, then move | Be picked up and follow your finger |
 | B7 | Hold it high up, stop, and let go | Fall a little, then fly or land. It ends up standing at the bottom |
 | B8 | Pick it up and let go in the middle of a quick swipe | Fly in that direction, bounce off the side, and stay on the screen |
 | B9 | Hold your finger on it while it walks or flies | Come to your finger and be picked up |
-| B10 | Hold the phone upright and watch until it has flown three times (a few minutes) | Fly in wide loops, some of them high up the screen, turn around smoothly, and land at the bottom. Write down whether it flies too often, too rarely, or just right |
+| B10 | Hold the phone upright and watch until it has flown three times (a few minutes) | Fly in wide loops, most of them high up the screen, turn around smoothly, and land at the bottom. Write down whether it flies too often, too rarely, or just right |
 | B11 | Turn the phone sideways and back (auto-rotate on, in an app that turns) | Stand at the bottom each time, and never get lost |
 | B12 ★ | In ViPet, tap **Let it walk on the Dock**, allow "Usage access" for ViPet, and go to the home screen | Walk just above the icons at the bottom within a few seconds. If it stands too high or too low, change the height in ViPet and write down whether that fixed it |
 | B13 | Open another app, then go back to the home screen | Walk at the bottom of the screen in the app, and on the Dock again at home |
@@ -48,8 +48,9 @@ For each case, write **Pass**, **Fail** or **Skip**. For a fail, add what you sa
 | C1 ★ | Pull down the notifications | Show a ViPet notification with **Pause**, **Mute** and **Quit**. You may have to expand it |
 | C2 | Choose **Pause**, wait ten seconds, then choose **Resume** | Nap where it is, then wake up |
 | C3 | Choose **Mute** and tap the bird. Then choose **Unmute** and tap it again | Be silent, then make sounds again |
-| C4 | Put the phone on silent or vibrate and tap the bird | Be silent |
+| C4 ★ | Put the phone on silent or vibrate, tap the bird, and open ViPet | Be silent, and ViPet says why. After you turn the ringer on again, it says that you can hear the bird |
 | C5 | Turn the media volume down and tap the bird | Be quieter |
+| C5a ★ | In ViPet, move **Volume of the bird** and let go. Try 100% and 20% | Chirp each time, clearly louder at 100%. Write down whether 70% (the start) is loud enough |
 | C6 | Mute it, quit, and open ViPet again | Still be muted |
 | C7 ★ | Choose **Quit** | Disappear at once, together with the notification |
 | C8 | Open ViPet again from the home screen | Come back without asking for the permission again |
@@ -99,8 +100,8 @@ Phone and Android version:
 Bird(s) tested:
 
 A1    A2    A3    A4
-B1    B2    B3    B4    B5    B6    B7    B8    B9    B10   B11   B12   B13
-C1    C2    C3    C4    C5    C6    C7    C8
+B1    B2    B3    B4    B5    B6    B7    B8    B9    B10   B11   B12   B13   B14   B15
+C1    C2    C3    C4    C5    C5a   C6    C7    C8
 D1    D2    D3    D4    D5    D6    D7    D8    D9    D10   D11
 E1    E2    E3    E4
 

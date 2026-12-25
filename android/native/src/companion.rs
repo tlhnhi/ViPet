@@ -1,9 +1,10 @@
 //! The bird on a phone: turns fingers into petting, pokes and throws, and says what to show and play.
 
 use vipet_core::behavior::{Activity, Event, Pet, Rng, World};
-use vipet_core::character::{Character, Result, Source};
+use vipet_core::character::{Character, Image, Result, Source};
+use vipet_core::props::Feather;
 use vipet_core::scenery::Area;
-use vipet_core::settings::{Clingy, DEFAULT_VOLUME, fit_size};
+use vipet_core::settings::{Clingy, fit_size};
 
 /// Seconds that a finger must rest on the bird to pick it up.
 const HOLD: f32 = 0.3;
@@ -33,6 +34,8 @@ pub struct Step {
     pub new_picture: bool,
     /// Sample rate and channels of a sound to play now.
     pub sound: Option<(u32, u16)>,
+    /// Top left corner of the feather on the screen, and its opacity.
+    pub feather: Option<(f32, f32, f32)>,
 }
 
 pub struct Companion {
@@ -49,6 +52,11 @@ pub struct Companion {
     /// Animation, frame and direction that are on the screen.
     shown: Option<(&'static str, usize, bool)>,
     sound: Vec<u8>,
+    /// In percent.
+    volume: u8,
+    chirps: bool,
+    /// Only one: from Android 12, two that overlap would block touches to the app behind them.
+    feather: Option<Feather>,
 }
 
 fn used_part(character: &Character) -> (usize, usize, usize) {
@@ -75,10 +83,14 @@ impl Companion {
         let character = Character::load(&Source::BuiltIn, detail, fit_size(size as i64))?;
         let area = scaled(area, zoom);
         let mut pet = Pet::new(&area, &character, Rng::new(seed));
-        // No pointer to be clingy about, and no windows for notes and feathers yet.
+        // No pointer to be clingy about, and no window for notes yet.
         pet.clingy = Clingy::Off;
+        pet.sheds = true;
         let crop = used_part(&character);
-        Ok(Self { character, pet, area, zoom, crop, finger: None, press: None, shown: None, sound: Vec::new() })
+        Ok(Self {
+            character, pet, area, zoom, crop,
+            finger: None, press: None, shown: None, sound: Vec::new(), volume: 100, chirps: false, feather: None,
+        })
     }
 
     /// In percent. It also changes `picture_size`.
@@ -87,6 +99,7 @@ impl Companion {
         self.character = Character::load(&Source::BuiltIn, self.character.display_scale, fit_size(size as i64))?;
         self.crop = used_part(&self.character);
         self.shown = None;
+        self.feather = None; // Its picture has another size now.
         if let Some(offset) = self.press.as_mut().and_then(|p| p.offset.as_mut()) {
             // The finger still holds it by the same spot.
             let change = self.character.scale / old;
@@ -117,14 +130,20 @@ impl Companion {
             return;
         }
         self.area = new;
-        if !turned && (new.ground - old.ground).abs() > 4.0 * scale {
-            self.pet.ground_moved(&World {
-                area: new,
-                character: &self.character,
-                pointer: None,
-                pointer_busy: false,
-                ledges: &Vec::new,
-            });
+        if turned || self.feather.as_mut().is_some_and(|feather| !feather.ground_moved(new.ground - old.ground)) {
+            self.feather = None;
+        }
+        let world = World {
+            area: new,
+            character: &self.character,
+            pointer: None,
+            pointer_busy: false,
+            ledges: &Vec::new,
+        };
+        if turned {
+            self.pet.screen_turned(&world);
+        } else if (new.ground - old.ground).abs() > 4.0 * scale {
+            self.pet.ground_moved(&world);
         }
     }
 
@@ -132,6 +151,26 @@ impl Companion {
         if paused != self.pet.is_paused() {
             self.pet.set_paused(paused);
         }
+    }
+
+    /// In percent.
+    pub fn set_volume(&mut self, volume: i32) {
+        self.volume = volume.clamp(0, 100) as u8;
+    }
+
+    /// Makes a sound with the next step, so that the user hears the volume.
+    pub fn chirp(&mut self) {
+        self.chirps = true;
+    }
+
+    /// As when the screen goes off.
+    pub fn drop_feather(&mut self) {
+        self.feather = None;
+    }
+
+    /// Of the picture from `draw_feather`, in its own pixels. It is 0 x 0 for a bird without feathers.
+    pub fn feather_size(&self) -> (usize, usize) {
+        self.character.feather.as_ref().map_or((0, 0), |image| (image.width, image.height))
     }
 
     pub fn finger_down(&mut self, x: f32, y: f32) {
@@ -178,6 +217,13 @@ impl Companion {
             self.pet.drag_to(at.0 + offset.0, at.1 + offset.1);
         }
 
+        // The feather of a small bird does not fall slower, or it would fade before it is down.
+        let scale = self.character.scale.max(self.character.display_scale);
+        if self.feather.as_mut().is_some_and(|feather| !feather.update(dt, scale)) {
+            self.feather = None;
+        }
+        let sound = self.take_events();
+
         let (name, frame) = self.pet.picture(&self.character);
         let picture = (name, frame, self.pet.faces_left);
         let new_picture = self.shown.replace(picture) != Some(picture);
@@ -189,7 +235,8 @@ impl Companion {
             y: (above * self.zoom).round(),
             next: self.next_step_in(),
             new_picture,
-            sound: self.choose_sound(),
+            sound,
+            feather: self.feather.map(|f| ((f.x * self.zoom).round(), (f.y * self.zoom).round(), f.opacity())),
         }
     }
 
@@ -213,21 +260,33 @@ impl Companion {
         // Slow movements look the same with half the steps, which saves battery.
         let slow = matches!(self.pet.activity, Activity::Walk);
         let next = if slow { next.max(1.0 / 30.0) } else { next };
+        let next = self.feather.map_or(next, |feather| next.min(feather.next_update_in()));
         match &self.press {
             Some(press) if press.offset.is_none() && !press.rubs => next.min((HOLD - press.age).max(0.005)),
             _ => next,
         }
     }
 
-    fn choose_sound(&mut self) -> Option<(u32, u16)> {
+    /// Lets a feather fall, and returns the sample rate and channels of a sound.
+    fn take_events(&mut self) -> Option<(u32, u16)> {
         let mut chosen = None;
+        if std::mem::take(&mut self.chirps) {
+            chosen = self.character.sound("chirp", 0.0);
+        }
         for event in self.pet.take_events() {
-            if let Event::Sound(name, choice) = event {
-                chosen = self.character.sound(name, choice).or(chosen);
+            match event {
+                Event::Sound(name, choice) => chosen = self.character.sound(name, choice).or(chosen),
+                Event::Feather { x, y } => {
+                    if let Some(image) = &self.character.feather {
+                        let size = (image.width as f32, image.height as f32);
+                        self.feather = Some(Feather::new((x, y), size, self.area.ground));
+                    }
+                }
+                Event::Note { .. } => {}
             }
         }
         let sound = chosen?;
-        self.sound = sound.at_volume(DEFAULT_VOLUME)[sound.samples.clone()].to_vec();
+        self.sound = sound.at_volume(self.volume)[sound.samples.clone()].to_vec();
         Some((sound.rate, sound.channels))
     }
 
@@ -240,16 +299,26 @@ impl Companion {
         let Some((name, frame, mirrored)) = self.shown else {
             return;
         };
-        let image = &self.character.animation(name).frames[frame];
-        let (side, top, bottom) = self.crop;
-        let columns = side * 4..(image.width - side) * 4;
-        let rows = image.bgra.chunks_exact(image.width * 4).take(bottom).skip(top);
-        for (to, from) in target.chunks_exact_mut(columns.len()).zip(rows) {
-            let (to, from) = (to.as_chunks_mut::<4>().0, from[columns.clone()].as_chunks::<4>().0);
-            for (i, t) in to.iter_mut().enumerate() {
-                let [b, g, r, a] = from[if mirrored { from.len() - 1 - i } else { i }];
-                *t = [r, g, b, a];
-            }
+        copy(&self.character.animation(name).frames[frame], self.crop, mirrored, target);
+    }
+
+    /// The same for the feather.
+    pub fn draw_feather(&self, target: &mut [u8]) {
+        if let Some(image) = &self.character.feather {
+            copy(image, (0, 0, image.height), false, target);
+        }
+    }
+}
+
+/// `crop` is as in `Companion`.
+fn copy(image: &Image, (side, top, bottom): (usize, usize, usize), mirrored: bool, target: &mut [u8]) {
+    let columns = side * 4..(image.width - side) * 4;
+    let rows = image.bgra.chunks_exact(image.width * 4).take(bottom).skip(top);
+    for (to, from) in target.chunks_exact_mut(columns.len()).zip(rows) {
+        let (to, from) = (to.as_chunks_mut::<4>().0, from[columns.clone()].as_chunks::<4>().0);
+        for (i, t) in to.iter_mut().enumerate() {
+            let [b, g, r, a] = from[if mirrored { from.len() - 1 - i } else { i }];
+            *t = [r, g, b, a];
         }
     }
 }
@@ -445,6 +514,113 @@ mod tests {
         assert_eq!(bird.pet.activity, Activity::Fall);
     }
 
+    /// Taps it three times and waits for the feather that it loses then.
+    fn annoyed() -> Companion {
+        let mut bird = bird();
+        bird.step(STEP);
+        for _ in 0..3 {
+            let (x, y) = body(&bird);
+            bird.finger_down(x, y);
+            bird.step(STEP);
+            bird.finger_up(true);
+            run(&mut bird, 0.2);
+        }
+        for _ in 0..600 {
+            if bird.step(STEP).feather.is_some() {
+                return bird;
+            }
+        }
+        panic!("no feather within ten seconds");
+    }
+
+    #[test]
+    fn an_annoyed_bird_loses_a_feather_that_falls_and_fades() {
+        let mut bird = annoyed();
+        let (width, height) = bird.feather_size();
+        let mut picture = vec![0; width * height * 4];
+        bird.draw_feather(&mut picture);
+        assert!(picture.iter().any(|&v| v > 0));
+        let first = bird.step(STEP).feather.unwrap();
+        let (mut falling, mut seconds, mut last) = (0.0, 0.0, first);
+        while let Some(now) = bird.step(STEP).feather {
+            seconds += STEP;
+            falling += if now.1 > last.1 { STEP } else { 0.0 };
+            assert!(now.1 >= last.1 && now.1 + height as f32 * bird.zoom <= PHONE[3] + 1.0, "{now:?}");
+            last = now;
+            // Another flight may lose another one.
+            if seconds > 11.0 || bird.pet.activity == Activity::Idle && last.2 == 0.0 { break; }
+        }
+        assert!(falling > 0.5 && last.1 - first.1 > 200.0, "fell for {falling} steps from {first:?} to {last:?}");
+    }
+
+    #[test]
+    fn a_feather_falls_smoothly_beside_a_sleeping_bird_and_is_gone_when_it_should_be() {
+        for forget in [
+            |bird: &mut Companion| bird.drop_feather(),
+            |bird: &mut Companion| bird.set_size(50).unwrap(),
+            |bird: &mut Companion| bird.set_area([0.0, 72.0, 2016.0, 1080.0]),
+        ] {
+            let mut bird = annoyed();
+            bird.set_paused(true);
+            assert!(bird.step(STEP).next <= 1.0 / 40.0);
+            forget(&mut bird);
+            assert_eq!(bird.step(STEP).feather, None);
+        }
+    }
+
+    #[test]
+    fn a_feather_follows_the_ground() {
+        let [left, top, right, bottom] = PHONE;
+        let keyboard = [left, top, right, bottom - 800.0];
+        let mut bird = bird();
+        bird.set_paused(true);
+        bird.set_area(keyboard);
+        run(&mut bird, 5.0);
+        let size = (bird.feather_size().0 as f32, bird.feather_size().1 as f32);
+        let ground = bird.area.ground;
+        bird.feather = Some(Feather::new((100.0, ground - 20.0), size, ground));
+        run(&mut bird, 2.0);
+        let lying = bird.step(STEP).feather.unwrap().1;
+        bird.set_area(PHONE);
+        run(&mut bird, 1.0);
+        assert!(bird.step(STEP).feather.unwrap().1 > lying + 50.0, "it falls on");
+        bird.set_area(keyboard);
+        assert!(bird.step(STEP).feather.is_none(), "not on the keyboard");
+    }
+
+    #[test]
+    fn the_feather_of_the_smallest_bird_falls_as_fast_as_that_of_the_largest() {
+        let fallen = |size: i32| {
+            let mut bird = bird();
+            bird.set_size(size).unwrap();
+            bird.set_paused(true);
+            run(&mut bird, 3.0);
+            bird.feather = Some(Feather::new((100.0, 100.0), (10.0, 10.0), bird.area.ground));
+            let first = bird.step(STEP).feather.unwrap().1;
+            run(&mut bird, 5.0);
+            bird.step(STEP).feather.unwrap().1 - first
+        };
+        let (small, large) = (fallen(50), fallen(100));
+        assert!((small - large).abs() < 10.0 && large > 600.0, "{small} and {large}");
+    }
+
+    #[test]
+    fn the_volume_changes_the_sound_and_a_chirp_can_be_asked_for() {
+        let mut bird = bird();
+        bird.set_paused(true);
+        run(&mut bird, 3.0);
+        let mut loudest = |volume: i32| {
+            bird.set_volume(volume);
+            bird.chirp();
+            assert!(bird.step(STEP).sound.is_some());
+            assert!(bird.step(STEP).sound.is_none(), "only once");
+            let samples = bird.take_sound();
+            samples.as_chunks::<2>().0.iter().map(|s| i16::from_le_bytes(*s).unsigned_abs()).max().unwrap()
+        };
+        let (off, normal, full) = (loudest(0), loudest(70), loudest(900));
+        assert!(off == 0 && normal > 5000 && full > 2 * normal, "{off}, {normal}, {full}");
+    }
+
     #[test]
     fn turning_the_phone_brings_it_to_the_new_ground() {
         let mut bird = bird();
@@ -455,6 +631,27 @@ mod tests {
             let step = bird.step(STEP);
             assert_eq!(bird.pet.y * bird.zoom, area[3]);
             assert!(step.x + bird.picture_size().0 as f32 * bird.zoom <= area[2] + 1.0);
+        }
+    }
+
+    #[test]
+    fn turning_the_phone_during_a_flight_keeps_the_bird_on_the_screen() {
+        let wide = [0.0, 72.0, 2016.0, 1080.0];
+        let mut bird = bird();
+        for moment in 1..=12 {
+            for after in [wide, PHONE] {
+                while bird.pet.activity != Activity::Fly {
+                    bird.step(STEP);
+                }
+                run(&mut bird, moment as f32 * 0.2);
+                bird.set_area(after);
+                for _ in 0..600 {
+                    bird.step(STEP);
+                    let (x, y) = (bird.pet.x * bird.zoom, bird.pet.y * bird.zoom);
+                    assert!((after[0]..=after[2]).contains(&x) && (after[1]..=after[3] + 1.0).contains(&y),
+                        "{moment}: at {x} {y} in {after:?}");
+                }
+            }
         }
     }
 
