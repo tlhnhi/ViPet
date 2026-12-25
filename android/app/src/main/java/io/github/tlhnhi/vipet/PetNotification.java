@@ -10,25 +10,16 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 
-/** The notification that Android requires for as long as the bird is there. It has the controls. */
+/** The notification that Android requires for as long as the bird is there, with the controls, and the one after it left. */
 final class PetNotification {
     private static final String CHANNEL = "bird";
     private static final int ID = 1;
+    private static final int NEST = 2;
 
     private PetNotification() {}
 
     static void show(Service service, boolean paused, boolean muted) {
-        Notification.Builder builder;
-        if (Build.VERSION.SDK_INT >= 26) {
-            NotificationManager manager =
-                    (NotificationManager) service.getSystemService(Context.NOTIFICATION_SERVICE);
-            manager.createNotificationChannel(
-                    new NotificationChannel(CHANNEL, "The bird", NotificationManager.IMPORTANCE_LOW));
-            builder = new Notification.Builder(service, CHANNEL);
-        } else {
-            builder = new Notification.Builder(service).setPriority(Notification.PRIORITY_LOW);
-        }
-        builder.setSmallIcon(R.drawable.notification)
+        Notification.Builder builder = quiet(service)
                 .setContentTitle(paused ? "Your bird is taking a nap" : "Your bird is here")
                 .setContentText("Tap to open ViPet")
                 .setContentIntent(PendingIntent.getActivity(
@@ -46,6 +37,44 @@ final class PetNotification {
         } else {
             service.startForeground(ID, builder.build());
         }
+    }
+
+    /** The bird went to its nest. A tap brings it back. */
+    static void showNest(Service service) {
+        String text = "It waited for you, but you did not come back, so it went to its nest to rest. "
+                + "Tap to call it back.";
+        Intent start = new Intent(service, PetService.class);
+        manager(service).notify(NEST, quiet(service)
+                .setContentTitle("Your bird went home")
+                .setContentText("Tap to call it back")
+                .setStyle(new Notification.BigTextStyle().bigText(text))
+                .setContentIntent(Build.VERSION.SDK_INT >= 26
+                        ? PendingIntent.getForegroundService(service, 0, start, pendingFlags())
+                        : PendingIntent.getService(service, 0, start, pendingFlags()))
+                .setAutoCancel(true)
+                .build());
+    }
+
+    static void hideNest(Service service) {
+        manager(service).cancel(NEST);
+    }
+
+    private static NotificationManager manager(Service service) {
+        return (NotificationManager) service.getSystemService(Context.NOTIFICATION_SERVICE);
+    }
+
+    /** A notification without a sound. */
+    @SuppressWarnings("deprecation") // The new way needs Android 8.
+    private static Notification.Builder quiet(Service service) {
+        Notification.Builder builder;
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager(service).createNotificationChannel(
+                    new NotificationChannel(CHANNEL, "The bird", NotificationManager.IMPORTANCE_LOW));
+            builder = new Notification.Builder(service, CHANNEL);
+        } else {
+            builder = new Notification.Builder(service).setPriority(Notification.PRIORITY_LOW);
+        }
+        return builder.setSmallIcon(R.drawable.notification);
     }
 
     @SuppressWarnings("deprecation") // The new way needs Android 6.

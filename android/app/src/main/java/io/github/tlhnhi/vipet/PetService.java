@@ -42,6 +42,9 @@ public final class PetService extends Service {
      */
     private static final int LOOK_FOR_LIGHT = 3000;
 
+    /** Milliseconds with the screen off after which the bird goes to its nest, and the app ends. */
+    private static final int WAITS_FOR_YOU = 60_000;
+
     /** Milliseconds that the slider must rest first, because loading the pictures again takes a moment. */
     private static final int BEFORE_NEW_SIZE = 80;
 
@@ -72,6 +75,8 @@ public final class PetService extends Service {
     private long lastStep;
     private boolean paused;
     private boolean asleep;
+    /** When the screen went off. This clock also runs while the phone sleeps or freezes the app. */
+    private long darkSince;
 
     static boolean isAllowed(Context context) {
         return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(context);
@@ -116,6 +121,7 @@ public final class PetService extends Service {
         power = (PowerManager) getSystemService(POWER_SERVICE);
         asleep = !power.isInteractive();
         if (asleep) {
+            darkSince = SystemClock.elapsedRealtime();
             handler.postDelayed(nextLight, LOOK_FOR_LIGHT);
         }
     }
@@ -124,6 +130,7 @@ public final class PetService extends Service {
     public int onStartCommand(Intent intent, int flags, int id) {
         // Android ends the app if this does not happen right after every start.
         showNotification();
+        PetNotification.hideNest(this);
         String action = intent == null ? null : intent.getAction();
         if (QUIT.equals(action) || !isAllowed(this)) {
             Report.log(this, QUIT.equals(action) ? "quit" : "stopped: not allowed over other apps");
@@ -332,7 +339,10 @@ public final class PetService extends Service {
     };
 
     private void fallAsleep() {
-        asleep = true;
+        if (!asleep) {
+            asleep = true;
+            darkSince = SystemClock.elapsedRealtime();
+        }
         handler.removeCallbacks(nextStep);
         handler.removeCallbacks(nextLook);
         handler.removeCallbacks(nextLight);
@@ -349,6 +359,10 @@ public final class PetService extends Service {
         if (!asleep) {
             return;
         }
+        if (waitedTooLong()) { // The phone slept or froze the app, so that it could not go earlier.
+            goToNest();
+            return;
+        }
         asleep = false;
         lastStep = SystemClock.uptimeMillis();
         if (view != null) {
@@ -363,9 +377,25 @@ public final class PetService extends Service {
         if (power.isInteractive()) {
             handler.postDelayed(missedMessage, 2 * LOOK_FOR_LIGHT); // Unless it is only a little late.
             wakeUp();
+        } else if (waitedTooLong()) {
+            goToNest();
         } else {
             handler.postDelayed(nextLight, LOOK_FOR_LIGHT);
         }
+    }
+
+    private boolean waitedTooLong() {
+        return SystemClock.elapsedRealtime() - darkSince >= WAITS_FOR_YOU;
+    }
+
+    /** Ends the app, and leaves a notification that brings the bird back. */
+    private void goToNest() {
+        long seconds = (SystemClock.elapsedRealtime() - darkSince) / 1000;
+        Report.log(this, "went to its nest, " + seconds + " seconds after the screen went off");
+        handler.removeCallbacksAndMessages(null);
+        stopForeground(true);
+        PetNotification.showNest(this);
+        stopSelf();
     }
 
     private void stepNow() {

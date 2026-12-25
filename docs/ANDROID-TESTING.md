@@ -66,8 +66,9 @@ Note the time and the battery level, start the bird, and use the phone as usual 
 | D3 | Tap right beside the bird, within a finger's width | Known limit: the bird may catch this tap. Write down whether it annoyed you |
 | D4 ★ | Open the keyboard in a browser, type something, then close the keyboard | Walk on top of the keyboard within a few seconds, and come down after you close it. The keyboard opens, types and closes as usual |
 | D5 | Open a fullscreen video or game | Known limit: it does not hide. Write down whether it annoyed you |
-| D6 ★ | Turn the screen off for 10 minutes, then on | Be back within a few seconds, without a jump or a sound while the screen was off |
-| D7 ★ | After the hour, look whether the bird is still there | Still be there, without you having started it again |
+| D6 ★ | Turn the screen off for 20 seconds, then on, and tap the bird | Be there and react, without a jump or a sound while the screen was off |
+| D6a ★ | Turn the screen off for 10 minutes, then on | Be gone, at most a few seconds after you unlock. A notification says "Your bird went home". Tap it: the bird comes back and reacts |
+| D7 ★ | After the hour, look whether the bird is still there | Still be there, unless the screen was off for more than a minute |
 | D8 ★ | Open Settings → Battery and find ViPet | Use only a few percent of what was used. Write down the number |
 | D9 | Swipe ViPet away from the recent apps | Stay on the screen, or come back by itself. On some phones it ends; write down which happens |
 | D10 | Restart the phone | Not come back by itself. This is not in this version yet |
@@ -87,7 +88,7 @@ Note the time and the battery level, start the bird, and use the phone as usual 
 Do this **before** you uninstall or install again:
 
 1. Open ViPet and tap **Share a test report**. The report has the phone model, the Android version, when the bird started and stopped, and the last crash. It has nothing about your other apps or files, and goes only where you send it.
-2. If the bird keeps disappearing by itself, look for **Battery optimization** in the phone's settings, set ViPet to **Unrestricted** or **Don't optimize**, and repeat D6 and D7. Write down both results.
+2. If the bird keeps disappearing by itself, look for **Battery optimization** in the phone's settings, set ViPet to **Unrestricted** or **Don't optimize**, and repeat D6, D6a and D7. Write down both results.
 
 Issues on GitHub are public. Look through the report before you post it there.
 

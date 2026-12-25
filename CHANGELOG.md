@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Android: the bird no longer hangs when the phone was locked for a long time. It now looks for itself whether the screen is on, instead of relying on a message from Android
+- Android: when the screen has been off for a minute, the bird goes to its nest and ViPet ends. A notification says so; tap it, or open ViPet, to bring the bird back
+- Android: the bird no longer hangs after the phone was locked. It now looks for itself whether the screen is on, instead of relying on a message from Android
 
 ## 2.1.0 (2026-12-25)
 
