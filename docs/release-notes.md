@@ -4,7 +4,7 @@
 
 Một chú vẹt lovebird nhỏ sống trên màn hình Windows hoặc điện thoại Android của bạn. Miễn phí, mã nguồn mở, không cần tài khoản, không dùng Internet.
 
-**Có gì mới:** chim bay cao hơn trên cả Windows và Android, và bạn có thể chọn kích thước của chim. Trên Android, chim giờ có lông vũ rơi, kêu to hơn, có thanh chỉnh âm lượng, và ứng dụng cho biết vì sao bạn không nghe thấy chim. Chim trên Android giờ nhỏ hơn, ở mức 75%; hãy chọn 100% nếu muốn kích thước cũ. Xem [tất cả thay đổi](https://github.com/tlhnhi/ViPet/blob/main/CHANGELOG.md) (tiếng Anh).
+**Có gì mới:** sửa lỗi chim bị treo trên Android sau khi khóa điện thoại. Giờ đây, khi màn hình tắt được một phút, chim sẽ về tổ nghỉ ngơi và ViPet tự thoát. Hãy chạm vào thông báo "Your bird went home", hoặc mở ViPet, để gọi chim trở lại. Bản Windows không có gì thay đổi so với 2.1.0. Xem [tất cả thay đổi](https://github.com/tlhnhi/ViPet/blob/main/CHANGELOG.md) (tiếng Anh).
 
 ## Windows
 
@@ -39,7 +39,7 @@ Mỗi lần chỉ có một chú chim hoạt động, trên cả Windows và And
 
 A small lovebird that lives on your Windows desktop or Android phone. Free, open source, no account, no internet use.
 
-**New in this version:** the bird flies higher, on Windows and on Android, and you can choose its size. On Android it now loses feathers, is louder and has a volume setting, and the app says why you cannot hear the bird. It is also smaller there, at 75%; choose 100% to get the previous size back. See [all changes](https://github.com/tlhnhi/ViPet/blob/main/CHANGELOG.md).
+**New in this version:** on Android, the bird no longer hangs after the phone was locked. When the screen has been off for a minute, it now goes to its nest to rest and ViPet ends. Tap the notification "Your bird went home", or open ViPet, to bring it back. Nothing changes on Windows since 2.1.0. See [all changes](https://github.com/tlhnhi/ViPet/blob/main/CHANGELOG.md).
 
 ## Windows
 
