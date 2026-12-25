@@ -206,8 +206,14 @@ for _ in $(seq 5); do
 done
 [ -n "$slider" ] || fail 'the page has no slider for the size'
 read -r l t r b <<< "$slider"
-for _ in $(seq 3); do # The bird itself may be over the slider.
-    adb shell input tap $((l + 45)) $(((t + b) / 2))
+x=$((l + 45)) y=$(((t + b) / 2))
+for _ in $(seq 6); do
+    for _ in $(seq 30); do # The bird itself may be over the slider.
+        read -r l t r b <<< "$(bird)"
+        [ $x -ge $((l - 40)) ] && [ $x -le $((r + 40)) ] && [ $y -ge $((t - 40)) ] && [ $y -le $((b + 40)) ] || break
+        sleep 1
+    done
+    adb shell input tap $x $y
     sleep 3; small=$(wide)
     [ "$small" -ge "$before" ] || break
 done
