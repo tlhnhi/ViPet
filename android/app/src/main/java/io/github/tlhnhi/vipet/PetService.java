@@ -36,6 +36,12 @@ public final class PetService extends Service {
     /** Milliseconds between looks for the home screen, and for the keyboard on older versions. */
     private static final int LOOK_FOR_HOME = 1000;
 
+    /**
+     * Milliseconds between looks whether the screen is on again. They do not wake the phone: this time only
+     * passes while its processor runs anyway.
+     */
+    private static final int LOOK_FOR_LIGHT = 3000;
+
     /** Milliseconds that the slider must rest first, because loading the pictures again takes a moment. */
     private static final int BEFORE_NEW_SIZE = 80;
 
@@ -45,10 +51,13 @@ public final class PetService extends Service {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable nextStep = this::step;
     private final Runnable nextLook = this::lookForHome;
+    private final Runnable nextLight = this::lookForLight;
+    private final Runnable missedMessage = () -> Report.log(this, "woke up without a message from Android");
     private final Runnable newSize = this::resize;
     private final float[] result = new float[Bird.STEP_SIZE];
     private Choices choices;
     private Speaker speaker;
+    private PowerManager power;
     private WindowManager windows;
     private WindowManager.LayoutParams place;
     /** Screen pixels for each pixel of the pictures. */
@@ -104,7 +113,11 @@ public final class PetService extends Service {
         IntentFilter onAndOff = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         onAndOff.addAction(Intent.ACTION_SCREEN_ON);
         registerReceiver(screenChanged, onAndOff);
-        asleep = !((PowerManager) getSystemService(POWER_SERVICE)).isInteractive();
+        power = (PowerManager) getSystemService(POWER_SERVICE);
+        asleep = !power.isInteractive();
+        if (asleep) {
+            handler.postDelayed(nextLight, LOOK_FOR_LIGHT);
+        }
     }
 
     @Override
@@ -267,6 +280,10 @@ public final class PetService extends Service {
         if (view == null || asleep) {
             return;
         }
+        if (!power.isInteractive()) {
+            fallAsleep();
+            return;
+        }
         screen.lookForHome();
         areaMayHaveChanged();
         handler.postDelayed(nextLook, LOOK_FOR_HOME);
@@ -304,22 +321,52 @@ public final class PetService extends Service {
     private final BroadcastReceiver screenChanged = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            asleep = Intent.ACTION_SCREEN_OFF.equals(intent.getAction());
-            if (asleep) {
-                handler.removeCallbacks(nextStep);
-                handler.removeCallbacks(nextLook);
-                speaker.stop();
-                if (view != null) {
-                    Bird.dropFeather(bird);
-                    feather.show(0, 0, 0);
-                }
+            handler.removeCallbacks(missedMessage);
+            // A message can come late, so what counts is how the screen is now.
+            if (power.isInteractive()) {
+                wakeUp();
             } else {
-                lastStep = SystemClock.uptimeMillis();
-                stepNow();
-                lookForHome();
+                fallAsleep();
             }
         }
     };
+
+    private void fallAsleep() {
+        asleep = true;
+        handler.removeCallbacks(nextStep);
+        handler.removeCallbacks(nextLook);
+        handler.removeCallbacks(nextLight);
+        handler.postDelayed(nextLight, LOOK_FOR_LIGHT);
+        speaker.stop();
+        if (view != null) {
+            Bird.dropFeather(bird);
+            feather.show(0, 0, 0);
+        }
+    }
+
+    private void wakeUp() {
+        handler.removeCallbacks(nextLight);
+        if (!asleep) {
+            return;
+        }
+        asleep = false;
+        lastStep = SystemClock.uptimeMillis();
+        if (view != null) {
+            view.invalidate(); // Android may have thrown the picture away meanwhile.
+        }
+        updateArea();
+        lookForHome();
+    }
+
+    /** Some phones freeze apps while they are locked, and the message that the screen is on can get lost. */
+    private void lookForLight() {
+        if (power.isInteractive()) {
+            handler.postDelayed(missedMessage, 2 * LOOK_FOR_LIGHT); // Unless it is only a little late.
+            wakeUp();
+        } else {
+            handler.postDelayed(nextLight, LOOK_FOR_LIGHT);
+        }
+    }
 
     private void stepNow() {
         handler.removeCallbacks(nextStep);

@@ -194,6 +194,9 @@ if [ "$sdk" -ge 25 ]; then
     adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard || true
     sleep 3; shot 8-woken
     echo "CPU in 15 seconds: $((dark * 10)) ms with the screen off"
+    adb logcat -c; heard=''
+    for _ in $(seq 4); do annoy; sleep 2; heard=$(sounds); [ -z "$heard" ] || break; done
+    [ -n "$heard" ] || fail 'the bird hangs after the screen was off'
 else
     echo 'SKIPPED: the screen going off and on'
 fi

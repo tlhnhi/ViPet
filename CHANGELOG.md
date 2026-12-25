@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Android: the bird no longer hangs when the phone was locked for a long time. It now looks for itself whether the screen is on, instead of relying on a message from Android
+
 ## 2.1.0 (2026-12-25)
 
 - You can choose the size of the bird, from 50% to 100%, in the settings on Windows and in the app on Android. It changes right away
