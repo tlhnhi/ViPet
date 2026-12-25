@@ -1,6 +1,6 @@
 # Bird size setting
 
-Status: **brief approved by the customer on 2026-12-25**, with all recommended values. Design challenged and decided. Built on the branch `bird-size` and verified on Windows. Not pushed. Android is not built yet: only GitHub can do that.
+Status: **brief approved by the customer on 2026-12-25**, with all recommended values. Built on the branch `bird-size` and verified on Windows, where the customer tried it and is satisfied. The customer approved pushing it for testing, but **not releasing**: no merge, tag or release until they say so. Android is being tested by GitHub on the pull request.
 
 ## Problem
 
