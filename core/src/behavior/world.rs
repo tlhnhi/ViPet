@@ -3,7 +3,8 @@
 use crate::character::Character;
 use crate::scenery::{Area, Ledge};
 
-// Distances are in pixels at 100% display scaling, and are multiplied by the display scale.
+// Distances are in pixels at 100% display scaling, and are multiplied by the scale of the bird,
+// except for what belongs to the screen.
 /// Space needed above a ledge, so that the pet's head stays on the screen.
 pub(super) const HEADROOM: f32 = 90.0;
 /// Closest the pet's centre gets to the end of a ledge.
@@ -13,8 +14,9 @@ const MIN_LEDGE_WIDTH: f32 = 120.0;
 const RIDE_GAP: f32 = 6.0;
 /// Where a character without a `carry` animation holds a stolen pointer: this far above its feet.
 const HUG_HEIGHT: f32 = 44.0;
-/// How far below the ground the taskbar goes at most.
+/// How far below the ground the taskbar goes at most, at any size of the bird.
 const TASKBAR_HEIGHT: f32 = 60.0;
+/// At any size of the bird, so that the text stays readable.
 pub const NOTE_WIDTH: f32 = 164.0;
 /// How far in front of the pet's centre the beak holds a note, as a part of the frame width.
 pub(super) const NOTE_HOLD: f32 = 0.22;
@@ -33,7 +35,7 @@ pub struct World<'a> {
 
 impl World<'_> {
     pub(super) fn scale(&self) -> f32 {
-        self.character.display_scale
+        self.character.scale
     }
 
     /// Higher than wide, as a phone or a monitor on its side.
@@ -70,7 +72,7 @@ impl World<'_> {
     /// How far from the side of the screen the pet's centre is once the whole note is in the screen,
     /// and how far it can go.
     pub(super) fn note_room(&self) -> (f32, f32) {
-        (NOTE_WIDTH * self.scale() + self.note_hold(), self.walkway(None).1 - self.area.left)
+        (NOTE_WIDTH * self.character.display_scale + self.note_hold(), self.walkway(None).1 - self.area.left)
     }
 
     /// Where the feet go when the pet sits on the pointer, if there is room for it.
@@ -88,8 +90,9 @@ impl World<'_> {
     /// The pointer is over this monitor, and no higher above the ground than `reach`.
     pub(super) fn pointer_is_low(&self, reach: f32) -> bool {
         self.pointer.is_some_and(|(x, y)| {
-            let above = (self.area.ground - y) / self.scale();
-            (self.area.left..self.area.right).contains(&x) && (-TASKBAR_HEIGHT..=reach).contains(&above)
+            let above = self.area.ground - y;
+            let lowest = -TASKBAR_HEIGHT * self.character.display_scale;
+            (self.area.left..self.area.right).contains(&x) && (lowest..=reach * self.scale()).contains(&above)
         })
     }
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- You can choose the size of the bird, from 50% to 100%, in the settings on Windows and in the app on Android. It changes right away
+- Windows: the bird stays as large as it was until you change it
+- Android: the bird is now smaller, at 75%. Choose 100% to get the previous size back
+
 ## 2.0.0 (2026-12-24)
 
 ViPet for Windows and for Android now come together, with the same version. This is the first official version for Android, with the masked and the euwing lovebird.

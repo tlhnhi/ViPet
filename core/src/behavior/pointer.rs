@@ -7,7 +7,7 @@ use crate::character::Character;
 use crate::settings::Clingy;
 use std::mem;
 
-// Distances are in pixels at 100% display scaling, and are multiplied by the display scale.
+// Distances are in pixels at 100% display scaling, and are multiplied by the scale of the bird.
 /// The pet watches a pointer that is this close.
 const WATCH_DISTANCE: f32 = 320.0;
 /// How far the pointer must rub over the pet to count as petting. Passing over it is not enough.
@@ -41,6 +41,7 @@ const CHASE_START: f32 = 100.0;
 const RUN_SPEED: f32 = 220.0;
 /// The pet gives up when the pointer gets this much further away than it has been.
 const CHASE_ESCAPE: f32 = 120.0;
+/// Seconds for a bird of 100%. A smaller one is slower and gets more, so that it can still cross the screen.
 const LONGEST_CHASE: f32 = 10.0;
 /// Seconds without a new chase after the pet had the pointer.
 const CHASE_REST: f64 = 30.0;
@@ -84,7 +85,7 @@ impl Pet {
         if self.activity == Activity::Annoyed {
             return; // Already making its point.
         }
-        self.face_pointer(character.display_scale);
+        self.face_pointer(character.scale);
         if self.pokes >= POKES_UNTIL_ANNOYED {
             self.pokes = 0;
             self.perform(Activity::Annoyed, 3.0, character);
@@ -178,7 +179,7 @@ impl Pet {
         let distance = (pointer.0 - self.x).abs();
         self.closest = self.closest.min(distance);
         let escaped = !self.pointer_low || distance > self.closest + CHASE_ESCAPE * s;
-        if escaped || world.pointer_busy || self.elapsed >= LONGEST_CHASE {
+        if escaped || world.pointer_busy || self.elapsed >= LONGEST_CHASE * world.character.display_scale / s {
             return self.begin(Activity::Idle, 1.5);
         }
         self.faces_left = pointer.0 < self.x;

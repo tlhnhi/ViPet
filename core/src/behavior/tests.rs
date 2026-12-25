@@ -9,7 +9,11 @@ const SHELF: Ledge = Ledge { window: 7, origin: 200.0, left: 200.0, right: 800.0
 const STEP: f32 = 1.0 / 60.0;
 
 fn green_lovebird() -> Character {
-    Character::load(&Source::Folder(Path::new(env!("CARGO_MANIFEST_DIR")).join("../characters/green-lovebird")), 1.0).unwrap()
+    sized(100)
+}
+
+fn sized(size: u8) -> Character {
+    Character::load(&Source::Folder(Path::new(env!("CARGO_MANIFEST_DIR")).join("../characters/green-lovebird")), 1.0, size).unwrap()
 }
 
 /// A pointer on another monitor, where the pet ignores it.
@@ -206,7 +210,7 @@ fn dropped_gently_above_a_window_it_lands_there() {
         pet.drag_to(500.0, 260.0);
     }
     assert_eq!((pet.x, pet.y), (500.0, 260.0));
-    pet.release(1.0);
+    pet.release(&c);
     settle(&mut pet, &c, &[SHELF]);
     assert_eq!((pet.x, pet.perch), (500.0, Some(SHELF)));
 }
@@ -221,7 +225,7 @@ fn thrown_hard_it_follows_the_throw_and_ends_up_standing() {
             step(&mut pet, &c, STEP, &[]);
             pet.drag_to(500.0 + vx * i as f32, 400.0 + vy * i as f32);
         }
-        pet.release(1.0);
+        pet.release(&c);
         assert!(pet.velocity.0.hypot(pet.velocity.1) <= MAX_THROW_SPEED + 1.0);
         assert!(pet.velocity.0 * vx >= 0.0 && pet.velocity.1 * vy > 0.0);
         settle(&mut pet, &c, &[]);
@@ -239,7 +243,7 @@ fn holding_still_before_letting_go_is_not_a_throw() {
         step(&mut pet, &c, STEP, &[]);
         pet.drag_to(300.0 + 20.0 * i.min(10) as f32, 400.0);
     }
-    pet.release(1.0);
+    pet.release(&c);
     assert_eq!(pet.velocity, (0.0, 0.0));
 }
 
@@ -433,7 +437,7 @@ fn a_character_with_only_idle_still_reacts_and_survives() {
     std::fs::copy(bird, dir.join("idle/00.png")).unwrap();
     let text = "name='a'\nauthor='b'\nlicense='c'\ndisplay_height=128\nbaseline=240\nstride=56\n[animations.idle]\nfps=5\n";
     std::fs::write(dir.join("character.toml"), text).unwrap();
-    let c = Character::load(&Source::Folder(dir.clone()), 1.0).unwrap();
+    let c = Character::load(&Source::Folder(dir.clone()), 1.0, 100).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
 
     let mut pet = standing(Activity::Idle, &c);
@@ -837,4 +841,135 @@ fn it_still_gets_its_note_when_the_ground_moves_on_the_way() {
         }
     }
     panic!("it is {:?} at {}", pet.activity, pet.x);
+}
+
+#[test]
+fn birds_of_every_size_live_on_the_screen_and_walk_without_sliding() {
+    for size in [50, 75] {
+        let (c, part) = (sized(size), size as f32 / 100.0);
+        let half = c.width as f32 / 2.0;
+        assert!((c.walk_speed / green_lovebird().walk_speed - part).abs() < 0.01);
+        let mut pet = Pet::new(&AREA, &c, Rng::new(size as u64 * 7919));
+        let (mut on_window, mut highest_hop) = (0, 0.0f32);
+        for i in 0..216_000 {
+            let (before, activity) = (pet.x, pet.activity);
+            step_near(&mut pet, &c, STEP, &[SHELF], wandering_pointer(i));
+            let past_the_side = if pet.is_fetching() { half * 2.0 } else { 0.0 };
+            assert!((half - past_the_side..=1000.0 - half + past_the_side).contains(&pet.x), "x is {}", pet.x);
+            assert!((HEADROOM * part..=700.0).contains(&pet.y), "y is {}", pet.y);
+            if activity == Activity::Walk && pet.activity == Activity::Walk {
+                assert!((pet.x - before).abs() <= c.walk_speed * STEP + 0.01, "its feet slide");
+            }
+            highest_hop = highest_hop.max(pet.y - pet.feet(&c));
+            on_window += pet.perch.is_some() as u32;
+        }
+        assert!(on_window > 0);
+        assert!((highest_hop - HOP_HEIGHT * part).abs() < 0.5, "hops {highest_hop} high");
+    }
+}
+
+#[test]
+fn a_new_size_at_any_moment_keeps_it_on_the_screen() {
+    let sizes = [sized(50), sized(75), sized(100)];
+    let mut met = [0; Activity::Ride as usize + 1];
+    for seed in 1..=3 {
+        let mut c = &sizes[2];
+        let mut pet = Pet::new(&AREA, c, Rng::new(seed * 7919));
+        pet.clingy = Clingy::Needy;
+        for i in 0..432_000 {
+            let pointer = pet.carries_pointer_to().unwrap_or(wandering_pointer(i));
+            let before = (pet.x, pet.y);
+            // The second one often meets the fall that the first one caused.
+            if matches!(i % 97, 0 | 10) {
+                met[pet.activity as usize] += 1;
+                c = &sizes[(i / 10 + i / 5000) % 3];
+                pet.resized(&World { area: AREA, character: c, pointer: Some(pointer), pointer_busy: false, ledges: &|| vec![SHELF] });
+                assert_eq!(pet.y, before.1, "its feet stay where they are");
+                assert!(pet.carries_pointer_to().is_none() && pet.pulls_note(c).is_none());
+            }
+            step_near(&mut pet, c, STEP, &[SHELF], pointer);
+            let half = c.width as f32 / 2.0;
+            // A larger bird moves away from the side by what it grew.
+            assert!((pet.x - before.0).abs() < 32.0 + 25.0, "from {} to {} while {:?}", before.0, pet.x, pet.activity);
+            let past_the_side = if pet.is_fetching() { 128.0 } else { 0.0 };
+            assert!((half - past_the_side..=1000.0 - half + past_the_side).contains(&pet.x), "{:?} at {}", pet.activity, pet.x);
+            assert!((0.0..=700.0).contains(&pet.y));
+        }
+    }
+    for a in [
+        Activity::Idle, Activity::Walk, Activity::Follow, Activity::Hop, Activity::Sleep, Activity::Fly, Activity::Fall,
+        Activity::Fetch, Activity::Drag, Activity::Return, Activity::Ride,
+    ] {
+        assert!(met[a as usize] > 0, "never resized while {a:?}: {met:?}");
+    }
+}
+
+#[test]
+fn a_new_size_while_it_gets_a_note_does_not_make_it_jump() {
+    let sizes = [sized(100), sized(50)];
+    for (from, to) in [(0, 1), (1, 0)] {
+        for start in [100.0, 450.0, 900.0] {
+            for wait in (0..900).step_by(20) {
+                let mut pet = fetching(&sizes[from], start);
+                for _ in 0..wait {
+                    step(&mut pet, &sizes[from], STEP, &[]);
+                }
+                let mut last = pet.x;
+                let world = World { area: AREA, character: &sizes[to], pointer: Some(FAR_AWAY), pointer_busy: false, ledges: &Vec::new };
+                // The slider passes several steps on the way.
+                for _ in 0..3 {
+                    pet.resized(&world);
+                    pet.update(STEP, &world);
+                }
+                for _ in 0..1200 {
+                    step(&mut pet, &sizes[to], STEP, &[]);
+                    assert!((pet.x - last).abs() < 32.0 + 25.0, "after {wait} steps from {last} to {}", pet.x);
+                    last = pet.x;
+                }
+                assert!(!pet.is_outside() || pet.is_fetching());
+            }
+        }
+    }
+}
+
+#[test]
+fn held_birds_stay_in_the_hand_when_their_size_changes() {
+    let c = sized(50);
+    let mut pet = standing(Activity::Idle, &c);
+    pet.grab();
+    pet.drag_to(10.0, 300.0);
+    pet.resized(&World { area: AREA, character: &c, pointer: None, pointer_busy: false, ledges: &Vec::new });
+    assert_eq!((pet.is_held(), pet.x, pet.y), (true, 10.0, 300.0));
+}
+
+#[test]
+fn notes_and_the_taskbar_do_not_shrink_with_the_bird() {
+    let c = sized(50);
+    for x in [100.0, 900.0] {
+        let mut pet = fetching(&c, x);
+        let mut note = None;
+        while pet.is_fetching() {
+            assert!(pet.clock < 60.0);
+            note = pet.pulls_note(&c).or(note);
+            step(&mut pet, &c, STEP, &[]);
+        }
+        let (edge, from_left) = note.unwrap();
+        let far_edge = if from_left { edge - NOTE_WIDTH } else { edge + NOTE_WIDTH };
+        assert!((0.0..=1000.0).contains(&far_edge), "the note ends at {far_edge}");
+    }
+    // At the bottom of the taskbar.
+    chasing(&c, (900.0, 755.0));
+}
+
+#[test]
+fn a_small_bird_can_run_across_the_whole_screen() {
+    let c = sized(50);
+    let area = Area { right: 1920.0, ..AREA };
+    let mut pet = chasing(&c, (900.0, 720.0));
+    (pet.x, pet.closest) = (32.0, f32::INFINITY);
+    while pet.activity == Activity::Chase {
+        let pointer = Some((1900.0, 720.0));
+        pet.update(STEP, &World { area, character: &c, pointer, pointer_busy: false, ledges: &Vec::new });
+    }
+    assert_eq!(pet.activity, Activity::Steal);
 }

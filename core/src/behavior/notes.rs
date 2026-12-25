@@ -6,7 +6,7 @@ use super::{Activity, Event, HOP_LENGTH, Pet, World};
 use crate::character::Character;
 use crate::settings::Clingy;
 
-// Distances are in pixels at 100% display scaling, and are multiplied by the display scale.
+// Distances are in pixels at 100% display scaling, and are multiplied by the scale of the bird.
 /// The pet walks out to get a note when the side of the screen is this close, and flies otherwise.
 const WALK_OUT_DISTANCE: f32 = 260.0;
 /// Seconds out of sight while it picks up the note.

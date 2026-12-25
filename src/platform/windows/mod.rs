@@ -192,16 +192,16 @@ pub fn run(characters: PathBuf, chosen: Option<String>, open_settings: bool) -> 
     let layout = read_layout(POINT { x: 0, y: 0 })?;
     let character = if let Some(name) = chosen {
         settings.character = name;
-        Character::load(&Source::new(&characters, &settings.character), layout.scale)?
+        Character::load(&Source::new(&characters, &settings.character), layout.scale, settings.size)?
     } else {
         // Its folder may be gone, or belong to another copy of ViPet.
         if !Source::new(&characters, &settings.character).exists() {
             settings.character = BUILT_IN_ID.into();
         }
-        Character::load(&Source::new(&characters, &settings.character), layout.scale).or_else(|problem| {
+        Character::load(&Source::new(&characters, &settings.character), layout.scale, settings.size).or_else(|problem| {
             show_error(&format!("{problem}\n\nViPet will use its own character."));
             settings.character = BUILT_IN_ID.into();
-            Character::load(&Source::BuiltIn, layout.scale)
+            Character::load(&Source::BuiltIn, layout.scale, settings.size)
         })?
     };
     let hwnd = create_window()?;
@@ -262,7 +262,7 @@ impl App {
             }
             self.update_pet(dt, released)?;
             self.props.pull_note(self.pet.pulls_note(&self.character));
-            self.props.update(dt, self.layout.scale)?;
+            self.props.update(dt, self.character.scale)?;
             self.handle_events()?;
             self.show_pet()?;
             let until_change = self.pet.next_update_in(&self.character).min(self.props.next_update_in());
@@ -356,15 +356,20 @@ impl App {
         let old = mem::replace(&mut self.settings, new);
         let mut problem = None;
 
-        if self.settings.character != old.character
-            && let Err(e) = self.load_character()
-        {
-            self.settings.character = old.character;
-            problem = Some(e);
+        window.describe(&self.settings);
+        let resized = self.settings.size != old.size;
+        if self.settings.character != old.character || resized {
+            match self.load_character() {
+                Ok(()) if resized => self.fit_new_size(old.size),
+                Ok(()) => {}
+                Err(e) => {
+                    (self.settings.character, self.settings.size) = (old.character, old.size);
+                    problem = Some(e);
+                }
+            }
         }
         if self.settings.clingy != old.clingy {
             self.pet.clingy = self.settings.clingy;
-            window.describe(self.settings.clingy);
             if self.settings.clingy == Clingy::Off {
                 self.pet.let_go_of_pointer();
                 self.pet.drop_note();
@@ -402,9 +407,30 @@ impl App {
         Ok(())
     }
 
-    /// Loads the chosen character for the current display scaling. Keeps the old one on failure.
+    /// After the bird of the new size was loaded.
+    fn fit_new_size(&mut self, old_size: u8) {
+        if let Some((_, offset)) = &mut self.press {
+            // The mouse still holds it by the same spot.
+            let change = self.settings.size as f32 / old_size as f32;
+            *offset = (offset.0 * change, offset.1 * change);
+        }
+        self.pet.resized(&World {
+            area: self.layout.area,
+            character: &self.character,
+            pointer: Some((self.pointer.x as f32, self.pointer.y as f32)),
+            pointer_busy: desktop::is_mouse_button_down(),
+            ledges: &find_ledges,
+        });
+    }
+
+    /// Loads the chosen character in the chosen size, for the current display scaling. Keeps the old one on failure.
     fn load_character(&mut self) -> Result<()> {
-        let character = Character::load(&Source::new(&self.characters, &self.settings.character), self.layout.scale)?;
+        let source = Source::new(&self.characters, &self.settings.character);
+        if matches!(source, Source::BuiltIn) {
+            // It always loads, so there is no need for memory for two birds.
+            self.character.drop_pictures();
+        }
+        let character = Character::load(&source, self.layout.scale, self.settings.size)?;
         self.canvas = Canvas::new(character.width, character.height)?;
         self.character = character;
         self.drawn = None;
@@ -465,7 +491,7 @@ impl App {
             if let_go {
                 self.press = None;
                 if self.pet.is_held() {
-                    self.pet.release(self.layout.scale);
+                    self.pet.release(&self.character);
                     notify(LAYOUT_CHANGED); // It may be on another monitor now.
                 } else if released {
                     self.pet.poke(&self.character);

@@ -29,7 +29,7 @@ For phones with Android 5 or later, with the masked or the euwing lovebird.
 2. Open the file. Android asks whether your browser may install apps; allow it. If Play Protect warns about an unknown app, choose to install anyway.
 3. Open **ViPet** and give it permission to display over other apps.
 
-Tap the bird, rub it, or hold your finger on it to pick it up. It walks along the bottom of the screen, and on top of the keyboard when that is open. To let it walk on the Dock of the home screen, tap **Let it walk on the Dock** in ViPet and allow "Usage access". That is optional: ViPet uses it only to know whether the home screen is open. Pause, mute and quit are in the notification and in the app.
+Tap the bird, rub it, or hold your finger on it to pick it up. It walks along the bottom of the screen, and on top of the keyboard when that is open. To let it walk on the Dock of the home screen, tap **Let it walk on the Dock** in ViPet and allow "Usage access". That is optional: ViPet uses it only to know whether the home screen is open. Pause, mute and quit are in the notification and in the app. If the bird is too large or too small for you, move **Size of the bird** in the app, from 50% to 100%; it starts at 75%.
 
 Some apps, such as Contacts on newer versions of Android, hide everything that floats over them, and the bird with it. [docs/ANDROID-TESTING.md](docs/ANDROID-TESTING.md) has test cases for anyone who wants to help. The rest of this page is about Windows.
 
@@ -64,6 +64,8 @@ The settings open when you start ViPet. While it is running, right-click the bir
 | Needy | All of that more often, and it sometimes comes to take your pointer from anywhere on its screen |
 
 **To get your pointer back,** shake the mouse, keep pulling, or click. A click while the bird has your pointer only touches the bird, never what is behind it.
+
+**Size** makes the bird smaller, down to half its full size. Its notes keep their size, so that you can read them. A smaller bird also takes smaller steps, so it gets around more slowly.
 
 You can also set the volume, mute the sound, let ViPet stay visible during fullscreen games and videos (it hides by default), and start ViPet with Windows (off by default; the settings stay closed then).
 

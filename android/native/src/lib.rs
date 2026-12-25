@@ -27,16 +27,20 @@ extern "system" fn Java_io_github_tlhnhi_vipet_Bird_writePanicsTo(mut env: JNIEn
     }
 }
 
-/// `size` receives the width and the height of the pictures.
+fn write_picture_size(env: &JNIEnv, bird: &Companion, into: &JIntArray) {
+    let (width, height) = bird.picture_size();
+    let _ = env.set_int_array_region(into, 0, &[width as jint, height as jint]);
+}
+
+/// `size` is in percent. `pictures` receives the width and the height of the pictures.
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_github_tlhnhi_vipet_Bird_create(
-    mut env: JNIEnv, _: JClass, density: jfloat, seed: jlong,
-    left: jfloat, top: jfloat, right: jfloat, ground: jfloat, size: JIntArray,
+    mut env: JNIEnv, _: JClass, density: jfloat, size: jint, seed: jlong,
+    left: jfloat, top: jfloat, right: jfloat, ground: jfloat, pictures: JIntArray,
 ) -> jlong {
-    match Companion::new(density, seed as u64, [left, top, right, ground]) {
+    match Companion::new(density, size, seed as u64, [left, top, right, ground]) {
         Ok(bird) => {
-            let (width, height) = bird.picture_size();
-            let _ = env.set_int_array_region(&size, 0, &[width as jint, height as jint]);
+            write_picture_size(&env, &bird, &pictures);
             Box::into_raw(Box::new(bird)) as jlong
         }
         Err(problem) => {
@@ -50,6 +54,20 @@ extern "system" fn Java_io_github_tlhnhi_vipet_Bird_create(
 extern "system" fn Java_io_github_tlhnhi_vipet_Bird_destroy(_: JNIEnv, _: JClass, handle: jlong) {
     // SAFETY: made by `create`, and Java forgets the number now.
     drop(unsafe { Box::from_raw(handle as *mut Companion) });
+}
+
+/// Pictures have another size from now on, which `pictures` receives.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_tlhnhi_vipet_Bird_setSize(
+    mut env: JNIEnv, _: JClass, handle: jlong, size: jint, pictures: JIntArray,
+) {
+    let bird = unsafe { bird(handle) };
+    match bird.set_size(size) {
+        Ok(()) => write_picture_size(&env, bird, &pictures),
+        Err(problem) => {
+            let _ = env.throw_new("java/lang/IllegalStateException", problem);
+        }
+    }
 }
 
 #[unsafe(no_mangle)]

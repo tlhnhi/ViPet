@@ -62,28 +62,21 @@ public final class MainActivity extends Activity {
         mute = button(page, view -> PetService.send(this, PetService.MUTE));
         text(page, "Tap the bird to surprise it. Rub it to pet it. Hold your finger on it to pick it up, "
                 + "then move it, drop it or throw it.\n\nIt is silent while your phone is on silent or vibrate.", 16);
+        Choices choices = new Choices(this);
+        addSize(page, choices);
         dockHelp = text(page, "", 16);
         dock = button(page, view -> openUsageAccess());
         dock.setText("Let it walk on the Dock");
-        Choices choices = new Choices(this);
         dockHeight = new SeekBar(this);
         dockHeight.setMax(HIGHEST_DOCK - LOWEST_DOCK);
         dockHeight.setContentDescription("Height of the Dock");
         dockHeight.setProgress(choices.dockHeight() - LOWEST_DOCK);
-        dockHeight.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+        dockHeight.setOnSeekBarChangeListener(new Moved() {
             @Override
-            public void onProgressChanged(SeekBar bar, int progress, boolean byUser) {
-                if (byUser) {
-                    choices.setDockHeight(LOWEST_DOCK + progress);
-                    showDock(true);
-                }
+            void to(int progress) {
+                choices.setDockHeight(LOWEST_DOCK + progress);
+                showDock(true);
             }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar bar) {}
-
-            @Override
-            public void onStopTrackingTouch(SeekBar bar) {}
         });
         page.addView(dockHeight);
         button(page, view -> share()).setText("Share a test report");
@@ -97,6 +90,54 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 1);
+        }
+    }
+
+    /** Hears about a slider that the user moves. */
+    private abstract static class Moved implements SeekBar.OnSeekBarChangeListener {
+        abstract void to(int progress);
+
+        @Override
+        public void onProgressChanged(SeekBar bar, int progress, boolean byUser) {
+            if (byUser) {
+                to(progress);
+            }
+        }
+
+        @Override
+        public void onStartTrackingTouch(SeekBar bar) {}
+
+        @Override
+        public void onStopTrackingTouch(SeekBar bar) {}
+    }
+
+    private void addSize(LinearLayout page, Choices choices) {
+        TextView label = text(page, "", 16);
+        SeekBar size = new SeekBar(this);
+        size.setMax((Choices.LARGEST - Choices.SMALLEST) / Choices.SIZE_STEP);
+        size.setKeyProgressIncrement(1);
+        size.setContentDescription("Size of the bird");
+        size.setProgress((choices.size() - Choices.SMALLEST) / Choices.SIZE_STEP);
+        showSize(label, size, choices.size());
+        size.setOnSeekBarChangeListener(new Moved() {
+            @Override
+            void to(int progress) {
+                int percent = Choices.SMALLEST + progress * Choices.SIZE_STEP;
+                choices.setSize(percent);
+                showSize(label, size, percent);
+                if (PetService.running != null) {
+                    PetService.running.sizeChanged();
+                }
+            }
+        });
+        page.addView(size);
+    }
+
+    private static void showSize(TextView label, SeekBar slider, int percent) {
+        label.setText("Size of the bird: " + percent + "%");
+        if (Build.VERSION.SDK_INT >= 30) {
+            // Otherwise screen readers say how far along the slider is, which is another number.
+            slider.setStateDescription(percent + "%");
         }
     }
 

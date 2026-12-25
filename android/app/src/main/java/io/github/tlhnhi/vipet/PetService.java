@@ -36,17 +36,23 @@ public final class PetService extends Service {
     /** Milliseconds between looks for the home screen, and for the keyboard on older versions. */
     private static final int LOOK_FOR_HOME = 1000;
 
+    /** Milliseconds that the slider must rest first, because loading the pictures again takes a moment. */
+    private static final int BEFORE_NEW_SIZE = 80;
+
     /** The one that is running, or null. For the main thread only. */
     static PetService running;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable nextStep = this::step;
     private final Runnable nextLook = this::lookForHome;
+    private final Runnable newSize = this::resize;
     private final float[] result = new float[Bird.STEP_SIZE];
     private Choices choices;
     private Speaker speaker;
     private WindowManager windows;
     private WindowManager.LayoutParams place;
+    /** Screen pixels for each pixel of the pictures. */
+    private float zoom;
     private BirdView view;
     private ScreenArea screen;
     private Rect lastArea = new Rect();
@@ -163,20 +169,19 @@ public final class PetService extends Service {
         float density = getResources().getDisplayMetrics().density;
         screen = new ScreenArea(this, windows, display, choices);
         Rect area = screen.read(null);
-        int[] size = new int[2];
-        bird = Bird.create(density, System.nanoTime(), area.left, area.top, area.right, area.bottom, size);
-        picture = Bitmap.createBitmap(size[0], size[1], Bitmap.Config.ARGB_8888);
-        pixels = ByteBuffer.allocateDirect(size[0] * size[1] * 4);
-
+        int[] pictures = new int[2];
+        bird = Bird.create(density, choices.size(), System.nanoTime(),
+                area.left, area.top, area.right, area.bottom, pictures);
         // The Rust half makes pictures of at most two pixels for each point.
-        float zoom = density / Math.min(density, 2f);
+        zoom = density / Math.min(density, 2f);
         place = new WindowManager.LayoutParams(
-                Math.round(size[0] * zoom), Math.round(size[1] * zoom), type,
+                0, 0, type,
                 // Never takes the keyboard, and measures from the corner of the whole screen.
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
+        makeRoomFor(pictures);
         place.gravity = Gravity.LEFT | Gravity.TOP;
         place.setTitle("ViPet bird");
         if (Build.VERSION.SDK_INT >= 30) {
@@ -198,6 +203,36 @@ public final class PetService extends Service {
         view.post(this::updateArea); // Older versions tell the exact area only once there is a window.
         lookForHome();
         return true;
+    }
+
+    /** Prepares for pictures of this width and height. */
+    private void makeRoomFor(int[] pictures) {
+        picture = Bitmap.createBitmap(pictures[0], pictures[1], Bitmap.Config.ARGB_8888);
+        pixels = ByteBuffer.allocateDirect(pictures[0] * pictures[1] * 4);
+        place.width = Math.round(pictures[0] * zoom);
+        place.height = Math.round(pictures[1] * zoom);
+    }
+
+    /** The user chose another size. */
+    void sizeChanged() {
+        handler.removeCallbacks(newSize);
+        handler.postDelayed(newSize, BEFORE_NEW_SIZE);
+    }
+
+    private void resize() {
+        if (view == null) {
+            return;
+        }
+        int[] pictures = new int[2];
+        Bird.setSize(bird, choices.size(), pictures);
+        makeRoomFor(pictures);
+        lastStep = SystemClock.uptimeMillis(); // The bird must not jump by the time that this took.
+        // Also while the screen is off, because the new window needs its new picture.
+        handler.removeCallbacks(nextStep);
+        takeStep();
+        if (view.isAttachedToWindow()) {
+            windows.updateViewLayout(view, place);
+        }
     }
 
     private void lookForHome() {

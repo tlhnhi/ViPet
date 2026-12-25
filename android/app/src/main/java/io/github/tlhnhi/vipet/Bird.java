@@ -12,8 +12,12 @@ final class Bird {
 
     static native void writePanicsTo(String file);
 
+    /** `size` is in percent. `pictures` receives the width and the height of what `draw` writes. */
     static native long create(
-            float density, long seed, float left, float top, float right, float ground, int[] size);
+            float density, int size, long seed, float left, float top, float right, float ground, int[] pictures);
+
+    /** The same for a bird that is already there. */
+    static native void setSize(long bird, int size, int[] pictures);
 
     static native void destroy(long bird);
 
