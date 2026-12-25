@@ -32,6 +32,11 @@ annoy() {
     adb shell "input tap $x $y; input tap $x $y; input tap $x $y"
 }
 sounds() { adb logcat -d -s ViPet | tr -d '\r' | grep -o 'Sound: .*' || true; }
+# The page of the app, with each part on its own line.
+page() {
+    adb shell uiautomator dump /sdcard/page.xml > /dev/null 2>&1 || true
+    page_text=$(adb shell cat /sdcard/page.xml | tr '>' '\n') || true
+}
 # The size of the screen the way it is held now, as in 1080x1920.
 screen() { adb shell dumpsys window displays | tr -d '\r' | grep -o 'cur=[0-9]*x[0-9]*' | head -1 | cut -d= -f2; }
 # pidof cannot be trusted before Android 8.
@@ -108,13 +113,24 @@ if [ "$sdk" -ge 31 ]; then
 fi
 sounds | sort | uniq -c
 sounds | awk '/played/ && $3 >= $5 * 0.9 {ok=1} END {exit !ok}' || fail 'Android did not play a whole sound'
-# With the media volume at 0, it is silent and knows why.
-if [ "$sdk" -ge 28 ]; then
-    adb shell cmd media_session volume --stream 3 --set 0 > /dev/null
-    adb logcat -c; sleep 2; annoy; sleep 1; annoy; sleep 1; sounds | sort | uniq -c
-    sounds | grep -q 'skipped, the media volume' || fail 'it does not notice that the media volume is 0'
-    adb shell cmd media_session volume --stream 3 --set 8 > /dev/null
-fi
+# On its page, the volume keys turn the media volume down. The page says that the bird is silent then, and why.
+adb shell am start -W -n $app/.MainActivity
+sleep 3; adb logcat -c
+adb shell "input keyevent 25 25 25 25 25 25 25 25 25 25; input keyevent 25 25 25 25 25 25 25 25 25 25"
+sleep 3; shot 6-volume-0; said=''
+for _ in $(seq 5); do
+    page; said=$(grep -o 'text="You cannot hear[^"]*"' <<< "$page_text") || true
+    [ -z "$said" ] || break
+    adb shell input swipe 500 1300 500 900 300; sleep 1
+done
+echo "the page: ${said:-nothing about silence}"
+for _ in $(seq 3); do
+    annoy; sleep 1; ! sounds | grep -q 'skipped, the media volume' || break
+done
+sounds | sort | uniq -c
+grep -q 'the media volume' <<< "$said" || fail 'the page does not say why the bird is silent'
+sounds | grep -q 'skipped, the media volume' || fail 'it plays while the media volume is 0'
+adb shell input keyevent 24 24 24 24 24 24 24 24
 # The home screen does not turn, but the page of the app does.
 adb shell am start -W -n $app/.MainActivity
 adb shell settings put system accelerometer_rotation 0
@@ -184,8 +200,7 @@ wide() { local l r; read -r l _ r _ <<< "$(bird)"; echo $((r - l)); }
 adb shell am start -W -n $app/.MainActivity
 sleep 3; before=$(wide); slider=''
 for _ in $(seq 5); do
-    adb shell uiautomator dump /sdcard/page.xml > /dev/null 2>&1 || true
-    slider=$(adb shell cat /sdcard/page.xml | tr '>' '\n' | grep 'Size of the bird"' | grep -o 'bounds="[^"]*"' | head -1 | grep -oE '[0-9]+' | tr '\n' ' ') || true
+    page; slider=$(grep 'Size of the bird"' <<< "$page_text" | grep -o 'bounds="[^"]*"' | head -1 | grep -oE '[0-9]+' | tr '\n' ' ') || true
     [ -z "$slider" ] || break
     adb shell input swipe 500 1300 500 700 300; sleep 2 # It may be further down the page.
 done
@@ -206,8 +221,7 @@ sleep 4; again=$(wide); echo "after a restart: $again"
 # Quit leaves nothing on the screen.
 quit=''
 for _ in $(seq 5); do
-    adb shell uiautomator dump /sdcard/page.xml > /dev/null 2>&1 || true
-    quit=$(adb shell cat /sdcard/page.xml | tr '>' '\n' | grep -i 'text="Quit"' | grep -o 'bounds="[^"]*"' | head -1 | grep -oE '[0-9]+' | tr '\n' ' ') || true
+    page; quit=$(grep -i 'text="Quit"' <<< "$page_text" | grep -o 'bounds="[^"]*"' | head -1 | grep -oE '[0-9]+' | tr '\n' ' ') || true
     [ -z "$quit" ] || break
     sleep 1
 done
