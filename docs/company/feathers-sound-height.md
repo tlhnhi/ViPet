@@ -12,7 +12,7 @@ Android has no falling feathers. The customer heard no chirping on a real phone 
 2. Feathers never block touches. None are left after Quit or while the screen is off.
 3. A tap makes a clearly audible sound at normal media volume. The app has a volume slider, and says why the bird is silent when it is. It stays silent on vibrate.
 4. The emulator test checks that Android really plays the sound.
-5. Ordinary flights use 35% to 95% of the height above the bird, mostly 60% and more. On wide screens two in three do, and the rest are at 35% to 60%. Flights to the pointer, startled escapes and falls stay as they are.
+5. Ordinary flights use 35% to 95% of the height above the bird, mostly 60% and more. On wide screens two in three do, and the rest are at 35% to 60%. Flights to the pointer, escapes on a wide screen and falls stay as they are. (On an upright screen escapes were loops before, and are now as high as the others, so that the feather can be seen.)
 6. The bird stays on the screen. Windows stays under 50 MB of memory and about 1% of a CPU core.
 7. README, changelog, the phone test guide and `CLAUDE.md` are current.
 
