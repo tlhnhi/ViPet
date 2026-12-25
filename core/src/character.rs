@@ -110,8 +110,10 @@ impl Animation {
 pub struct Character {
     pub width: i32,
     pub height: i32,
-    /// 1.0 at 100% Windows scaling.
+    /// Of the screen: 1.0 at 100% Windows scaling. For what does not change with the size of the bird.
     pub display_scale: f32,
+    /// Of the bird: the display scale times the size that the user chose.
+    pub scale: f32,
     /// Distance from the top of the frame to the feet, in screen pixels.
     pub baseline: i32,
     /// Walking speed in screen pixels per second.
@@ -128,7 +130,9 @@ pub struct Character {
 
 impl Character {
     /// `display_scale` is 1.0 at 100% Windows scaling, 1.5 at 150%, and so on.
-    pub fn load(source: &Source, display_scale: f32) -> Result<Self> {
+    /// `size` is in percent.
+    pub fn load(source: &Source, display_scale: f32, size: u8) -> Result<Self> {
+        let bird_scale = display_scale * size as f32 / 100.0;
         let file = source.describe("character.toml");
         let text = source.read("character.toml")?.ok_or_else(|| format!("{file} is missing"))?;
         let m: Manifest = toml::from_slice(&text).map_err(|e| format!("{file}: {e}"))?;
@@ -137,7 +141,7 @@ impl Character {
             return Err(format!("{}: display_height, baseline and stride must be above 0", file));
         }
 
-        let height = (m.display_height * display_scale).round().max(1.0) as usize;
+        let height = (m.display_height * bird_scale).round().max(1.0) as usize;
         let mut source_size = None;
         let mut grip = None;
         let mut animations = HashMap::new();
@@ -181,6 +185,7 @@ impl Character {
             width,
             height: height as i32,
             display_scale,
+            scale: bird_scale,
             baseline: (m.baseline * scale).round() as i32,
             walk_speed,
             notes: m.notes,
@@ -189,6 +194,11 @@ impl Character {
             sounds: read_sounds(source)?,
             animations,
         })
+    }
+
+    /// Frees most of its memory. It cannot be shown after that.
+    pub fn drop_pictures(&mut self) {
+        self.animations.clear();
     }
 
     pub fn animations(&self) -> impl Iterator<Item = (&str, &Animation)> {
@@ -338,7 +348,7 @@ mod tests {
     }
 
     fn bundled(name: &str, scale: f32) -> Character {
-        Character::load(&Source::new(&project_characters(), name), scale).unwrap()
+        Character::load(&Source::new(&project_characters(), name), scale, 100).unwrap()
     }
 
     fn green_lovebird(scale: f32) -> Character {
@@ -370,7 +380,7 @@ mod tests {
     #[test]
     fn every_character_in_the_project_loads() {
         for (id, _) in list(&project_characters()) {
-            if let Err(problem) = Character::load(&Source::new(&project_characters(), &id), 1.0) {
+            if let Err(problem) = Character::load(&Source::new(&project_characters(), &id), 1.0, 100) {
                 panic!("{problem}");
             }
         }
@@ -381,6 +391,26 @@ mod tests {
         let (small, large) = (green_lovebird(1.0), green_lovebird(1.5));
         assert_eq!(large.height, 192);
         assert!((large.walk_speed / small.walk_speed - 1.5).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_smaller_bird_is_smaller_in_everything_at_every_display_scaling() {
+        for display_scale in [1.0, 1.25] {
+            let load = |size| Character::load(&Source::new(&project_characters(), "masked-lovebird"), display_scale, size).unwrap();
+            let full = load(100);
+            for size in [50, 65] {
+                let (small, part) = (load(size), size as f32 / 100.0);
+                assert_eq!(small.display_scale, display_scale);
+                assert!((small.scale - display_scale * part).abs() < 0.001);
+                let near = |a: f32, b: f32| assert!((a - b * part).abs() <= 1.0, "{a} is not {part} of {b}");
+                near(small.height as f32, full.height as f32);
+                near(small.baseline as f32, full.baseline as f32);
+                near(small.walk_speed, full.walk_speed);
+                near(small.grip.unwrap().0, full.grip.unwrap().0);
+                near(small.grip.unwrap().1, full.grip.unwrap().1);
+                near(small.feather.as_ref().unwrap().width as f32, full.feather.as_ref().unwrap().width as f32);
+            }
+        }
     }
 
     #[test]
@@ -402,7 +432,7 @@ mod tests {
 
     #[test]
     fn missing_folder_is_a_readable_error() {
-        let error = Character::load(&Source::Folder("no-such-character".into()), 1.0).err().unwrap();
+        let error = Character::load(&Source::Folder("no-such-character".into()), 1.0, 100).err().unwrap();
         assert!(error.contains("character.toml"), "{error}");
     }
 

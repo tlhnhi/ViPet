@@ -2,10 +2,12 @@
 
 use super::world::HEADROOM;
 use super::{Activity, Pet, World};
+use crate::character::Character;
 use crate::scenery::Ledge;
 use std::f32::consts::PI;
+use std::mem;
 
-// Distances are in pixels at 100% display scaling, and are multiplied by the display scale.
+// Distances are in pixels at 100% display scaling, and are multiplied by the scale of the bird.
 const FLY_SPEED: f32 = 330.0;
 /// How much of the height above it the pet uses there, at least and at most.
 const SOAR: (f32, f32) = (0.35, 0.95);
@@ -70,6 +72,33 @@ impl Pet {
             self.take_off((x, ground), goal, world);
         } else if self.is_standing() && self.y < ground {
             self.fall((0.0, 0.0));
+        }
+    }
+
+    /// Call this when the user chose another size. `world` has the bird of the new size.
+    pub fn resized(&mut self, world: &World) {
+        self.let_go_of_pointer();
+        self.drop_note();
+        if self.is_held() || self.is_outside() {
+            return; // It follows the hand, or walks back in.
+        }
+        // A larger bird needs more room beside it, unless it is on its way out.
+        let (low, high) = world.walkway(self.perch);
+        let x = if self.is_fetching() { self.x } else { self.x.clamp(low, high) };
+        let moved = mem::replace(&mut self.x, x) != x;
+        if let Some(Flight { to, goal, .. }) = self.flight.as_ref().filter(|_| self.activity == Activity::Fly) {
+            let (to, goal) = (*to, *goal);
+            let fits = match goal {
+                Goal::Note => self.out_of_sight(world),
+                Goal::Land(perch) => {
+                    let (low, high) = world.walkway(perch);
+                    to.0.clamp(low, high)
+                }
+                Goal::Pointer { .. } => to.0,
+            };
+            if moved || fits != to.0 {
+                self.take_off((fits, to.1), goal, world);
+            }
         }
     }
 
@@ -185,7 +214,7 @@ impl Pet {
     }
 
     /// Lets go. The pet keeps the speed of the recent mouse movement.
-    pub fn release(&mut self, display_scale: f32) {
+    pub fn release(&mut self, character: &Character) {
         if !self.is_held() {
             return;
         }
@@ -197,7 +226,7 @@ impl Pet {
             }
         }
         let speed = velocity.0.hypot(velocity.1);
-        let limit = MAX_THROW_SPEED * display_scale;
+        let limit = MAX_THROW_SPEED * character.scale;
         if speed > limit {
             velocity = (velocity.0 * limit / speed, velocity.1 * limit / speed);
         }

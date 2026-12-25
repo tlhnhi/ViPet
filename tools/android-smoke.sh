@@ -136,5 +136,30 @@ adb shell dumpsys meminfo $app | grep -E 'TOTAL|Native Heap|Dalvik Heap' | head 
 [ "$dark" -le 5 ] || fail 'the bird works while the screen is off'
 [ "$(process)" = "$pid" ] || fail 'the app ended or started again'
 [ -n "$(bird)" ] || fail 'the bird is gone'
+
+# A tap at the left end of the slider makes the bird smaller, and it stays so after a restart.
+wide() { local l r; read -r l _ r _ <<< "$(bird)"; echo $((r - l)); }
+adb shell am start -W -n $app/.MainActivity
+sleep 3; before=$(wide); slider=''
+for _ in $(seq 5); do
+    adb shell uiautomator dump /sdcard/page.xml > /dev/null 2>&1 || true
+    slider=$(adb shell cat /sdcard/page.xml | tr '>' '\n' | grep 'Size of the bird"' | grep -o 'bounds="[^"]*"' | head -1 | grep -oE '[0-9]+' | tr '\n' ' ') || true
+    [ -z "$slider" ] || break
+    adb shell input swipe 500 1300 500 700 300; sleep 2 # It may be further down the page.
+done
+[ -n "$slider" ] || fail 'the page has no slider for the size'
+read -r l t r b <<< "$slider"
+for _ in $(seq 3); do # The bird itself may be over the slider.
+    adb shell input tap $((l + 45)) $(((t + b) / 2))
+    sleep 3; small=$(wide)
+    [ "$small" -ge "$before" ] || break
+done
+shot 13-small
+echo "width: $before, after the slider: $small"
+[ "$small" -lt $((before * 3 / 4)) ] || fail 'the bird did not get smaller'
+adb shell am force-stop $app
+adb shell am start -W -n $app/.MainActivity
+sleep 4; again=$(wide); echo "after a restart: $again"
+[ "$again" -eq "$small" ] || fail 'the size was not kept'
 if adb logcat -d | grep -E "FATAL EXCEPTION|Fatal signal.*vipet"; then fail 'it crashed'; fi
 echo PASSED

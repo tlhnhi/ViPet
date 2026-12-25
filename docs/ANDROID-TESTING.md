@@ -38,6 +38,8 @@ For each case, write **Pass**, **Fail** or **Skip**. For a fail, add what you sa
 | B11 | Turn the phone sideways and back (auto-rotate on, in an app that turns) | Stand at the bottom each time, and never get lost |
 | B12 ★ | In ViPet, tap **Let it walk on the Dock**, allow "Usage access" for ViPet, and go to the home screen | Walk just above the icons at the bottom within a few seconds. If it stands too high or too low, change the height in ViPet and write down whether that fixed it |
 | B13 | Open another app, then go back to the home screen | Walk at the bottom of the screen in the app, and on the Dock again at home |
+| B14 ★ | In ViPet, move **Size of the bird** all the way to the left, then to the right, then to where you like it | Change its size within a second each time, with its feet still on the ground, and without a blurred or cut-off bird |
+| B15 | At 50%, repeat B3, B5, B6 and B8. Then quit ViPet and open it again | Work the same, and still have the size you chose |
 
 ## C. Controls and sound
 

@@ -219,7 +219,7 @@ impl Pet {
             return self.y;
         }
         let p = (self.elapsed / self.hop_seconds(character)).fract();
-        self.y - HOP_HEIGHT * character.display_scale * 4.0 * p * (1.0 - p)
+        self.y - HOP_HEIGHT * character.scale * 4.0 * p * (1.0 - p)
     }
 
     fn hop_seconds(&self, character: &Character) -> f32 {

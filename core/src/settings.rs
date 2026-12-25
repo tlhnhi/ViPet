@@ -1,6 +1,6 @@
 //! The user's choices, and the small text file that keeps them.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::{fs, path::Path};
 
 /// How much the pet wants the user's attention.
@@ -38,11 +38,30 @@ impl Clingy {
 
 pub const DEFAULT_VOLUME: u8 = 40;
 
+/// Sizes of the bird in percent, in steps of `SIZE_STEP`. The largest is how it was drawn to be shown.
+pub const SMALLEST: u8 = 50;
+pub const LARGEST: u8 = 100;
+pub const SIZE_STEP: u8 = 5;
+
+/// The nearest size that there is.
+pub fn fit_size(percent: i64) -> u8 {
+    let (low, high, step) = (SMALLEST as i64, LARGEST as i64, SIZE_STEP as i64);
+    ((percent.clamp(low, high) + step / 2) / step * step) as u8
+}
+
+/// Something that is not a whole number gives the default, and must not cost the user the other settings.
+fn read_size<'de, D: Deserializer<'de>>(from: D) -> Result<u8, D::Error> {
+    Ok(toml::Value::deserialize(from)?.as_integer().map_or(LARGEST, fit_size))
+}
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// Folder name of the character, or `BUILT_IN_ID`.
     pub character: String,
+    /// In percent, see `fit_size`.
+    #[serde(deserialize_with = "read_size")]
+    pub size: u8,
     pub clingy: Clingy,
     /// 0 to 100.
     pub volume: u8,
@@ -54,6 +73,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             character: crate::character::BUILT_IN_ID.into(),
+            size: LARGEST,
             clingy: Clingy::default(),
             volume: DEFAULT_VOLUME,
             muted: false,
@@ -94,6 +114,7 @@ mod tests {
 
         let changed = Settings {
             character: "masked-lovebird".into(),
+            size: 65,
             clingy: Clingy::Needy,
             volume: 75,
             muted: true,
@@ -107,6 +128,12 @@ mod tests {
         fs::write(&file, "clingy = \"needy\"\nvolume = 200\nfrom_the_future = 1\n").unwrap();
         let partial = Settings::load(&file);
         assert_eq!((partial.clingy, partial.volume, partial.muted), (Clingy::Needy, 100, false));
+        assert_eq!(partial.size, LARGEST, "as before there was a choice");
+        for (written, size) in [("300", 100), ("-5", 50), ("0", 50), ("62", 60), ("63", 65), ("75", 75), ("\"big\"", 100), ("70.5", 100)] {
+            fs::write(&file, format!("size = {written}\nvolume = 7\n")).unwrap();
+            let read = Settings::load(&file);
+            assert_eq!((read.size, read.volume), (size, 7), "size = {written}");
+        }
         fs::write(&file, "clingy = [oops").unwrap();
         assert_eq!(Settings::load(&file), Settings::default());
         fs::remove_dir_all(&dir).unwrap();

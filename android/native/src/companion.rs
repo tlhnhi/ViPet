@@ -3,7 +3,7 @@
 use vipet_core::behavior::{Activity, Event, Pet, Rng, World};
 use vipet_core::character::{Character, Result, Source};
 use vipet_core::scenery::Area;
-use vipet_core::settings::{Clingy, DEFAULT_VOLUME};
+use vipet_core::settings::{Clingy, DEFAULT_VOLUME, fit_size};
 
 /// Seconds that a finger must rest on the bird to pick it up.
 const HOLD: f32 = 0.3;
@@ -67,17 +67,39 @@ fn used_part(character: &Character) -> (usize, usize, usize) {
 }
 
 impl Companion {
-    /// `density` is screen pixels per point. `area` is left, top, right and ground, in screen pixels.
-    pub fn new(density: f32, seed: u64, area: [f32; 4]) -> Result<Self> {
+    /// `density` is screen pixels per point, and `size` is in percent.
+    /// `area` is left, top, right and ground, in screen pixels.
+    pub fn new(density: f32, size: i32, seed: u64, area: [f32; 4]) -> Result<Self> {
         let detail = density.min(MOST_DETAIL);
         let zoom = density / detail;
-        let character = Character::load(&Source::BuiltIn, detail)?;
+        let character = Character::load(&Source::BuiltIn, detail, fit_size(size as i64))?;
         let area = scaled(area, zoom);
         let mut pet = Pet::new(&area, &character, Rng::new(seed));
         // No pointer to be clingy about, and no windows for notes and feathers yet.
         pet.clingy = Clingy::Off;
         let crop = used_part(&character);
         Ok(Self { character, pet, area, zoom, crop, finger: None, press: None, shown: None, sound: Vec::new() })
+    }
+
+    /// In percent. It also changes `picture_size`.
+    pub fn set_size(&mut self, size: i32) -> Result<()> {
+        let old = self.character.scale;
+        self.character = Character::load(&Source::BuiltIn, self.character.display_scale, fit_size(size as i64))?;
+        self.crop = used_part(&self.character);
+        self.shown = None;
+        if let Some(offset) = self.press.as_mut().and_then(|p| p.offset.as_mut()) {
+            // The finger still holds it by the same spot.
+            let change = self.character.scale / old;
+            *offset = (offset.0 * change, offset.1 * change);
+        }
+        self.pet.resized(&World {
+            area: self.area,
+            character: &self.character,
+            pointer: self.finger,
+            pointer_busy: false,
+            ledges: &Vec::new,
+        });
+        Ok(())
     }
 
     /// Of the pictures from `draw`, in their own pixels.
@@ -89,7 +111,7 @@ impl Companion {
     /// After the screen was turned, or when the ground is now a keyboard, the Dock, or the bottom again.
     pub fn set_area(&mut self, area: [f32; 4]) {
         let (old, new) = (self.area, scaled(area, self.zoom));
-        let scale = self.character.display_scale;
+        let scale = self.character.scale;
         let turned = (old.left, old.right) != (new.left, new.right);
         if !turned && new.ground < old.ground && new.ground - new.top < LEAST_ROOM * scale {
             return;
@@ -135,7 +157,7 @@ impl Companion {
             return;
         };
         if press.offset.is_some() {
-            self.pet.release(self.character.display_scale);
+            self.pet.release(&self.character);
         } else if on_purpose && !press.rubs {
             self.pet.poke(&self.character);
         }
@@ -245,7 +267,7 @@ mod tests {
     const STEP: f32 = 1.0 / 60.0;
 
     fn bird() -> Companion {
-        Companion::new(3.0, 4242, PHONE).unwrap()
+        Companion::new(3.0, 100, 4242, PHONE).unwrap()
     }
 
     fn run(bird: &mut Companion, seconds: f32) -> Step {
@@ -257,13 +279,14 @@ mod tests {
 
     /// The middle of the bird's body on the screen.
     fn body(bird: &Companion) -> (f32, f32) {
-        (bird.pet.x * bird.zoom, (bird.pet.y - 45.0 * bird.character.display_scale) * bird.zoom)
+        (bird.pet.x * bird.zoom, (bird.pet.y - 45.0 * bird.character.scale) * bird.zoom)
     }
 
     #[test]
     fn stays_on_every_screen_and_never_does_what_needs_a_mouse() {
-        for (density, area) in [(3.0, PHONE), (1.0, [0.0, 24.0, 320.0, 480.0]), (3.5, [140.0, 80.0, 3000.0, 1360.0])] {
-            let mut bird = Companion::new(density, 99, area).unwrap();
+        let small = [0.0, 24.0, 320.0, 480.0];
+        for (density, size, area) in [(3.0, 100, PHONE), (1.0, 50, small), (1.0, 100, small), (3.5, 75, [140.0, 80.0, 3000.0, 1360.0])] {
+            let mut bird = Companion::new(density, size, 99, area).unwrap();
             let (width, height) = bird.picture_size();
             let (width, height) = (width as f32 * bird.zoom, height as f32 * bird.zoom);
             for _ in 0..200_000 {
@@ -295,6 +318,63 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_new_size_changes_the_window_at_once_and_the_feet_stay() {
+        let mut bird = bird();
+        bird.set_paused(true);
+        run(&mut bird, 3.0);
+        let (full, feet) = (bird.picture_size(), bird.pet.y);
+        for (size, real) in [(75, 75), (10, 50), (900, 100)] {
+            bird.set_size(size).unwrap();
+            let now = bird.picture_size();
+            for (now, full) in [(now.0, full.0), (now.1, full.1)] {
+                assert!((now as f32 - (full * real) as f32 / 100.0).abs() <= 3.0, "{now} of {full} at {size}%");
+            }
+            let step = bird.step(STEP);
+            assert!(step.new_picture);
+            bird.draw(&mut vec![0; now.0 * now.1 * 4]);
+            assert_eq!(bird.pet.y, feet);
+            assert!((step.y + now.1 as f32 * bird.zoom - PHONE[3]).abs() <= 24.0 * real as f32 / 100.0 * 3.0);
+        }
+    }
+
+    #[test]
+    fn a_small_bird_can_be_tapped_petted_held_and_resized_in_the_hand() {
+        let mut bird = Companion::new(3.0, 50, 4242, PHONE).unwrap();
+        bird.step(STEP);
+        let (x, y) = body(&bird);
+        bird.finger_down(x, y);
+        // A finger trembles as much on a small bird.
+        bird.finger_moved(x + 30.0, y);
+        run(&mut bird, 0.1);
+        bird.finger_up(true);
+        assert_eq!(bird.pet.activity, Activity::Surprised);
+
+        run(&mut bird, 1.0);
+        let (x, y) = body(&bird);
+        bird.finger_down(x, y);
+        for i in 0..60 {
+            bird.finger_moved(body(&bird).0 + if i / 4 % 2 == 0 { 45.0 } else { -45.0 }, y);
+            bird.step(STEP);
+        }
+        assert_eq!(bird.pet.activity, Activity::Happy);
+        bird.finger_up(true);
+
+        let (x, y) = body(&bird);
+        bird.finger_down(x, y);
+        run(&mut bird, 0.4);
+        assert!(bird.pet.is_held());
+        for size in [100, 75] {
+            bird.set_size(size).unwrap();
+            bird.step(STEP);
+            assert!(bird.pet.is_held());
+            let (now_x, now_y) = body(&bird);
+            assert!((now_x - x).hypot(now_y - y) < 5.0, "it left the finger at {size}%");
+        }
+        bird.finger_up(true);
+        assert_eq!(bird.pet.activity, Activity::Fall);
     }
 
     #[test]
@@ -404,7 +484,7 @@ mod tests {
 
     #[test]
     fn it_stays_down_when_a_keyboard_leaves_no_room() {
-        let mut bird = Companion::new(3.0, 5, [0.0, 72.0, 2016.0, 1080.0]).unwrap();
+        let mut bird = Companion::new(3.0, 100, 5, [0.0, 72.0, 2016.0, 1080.0]).unwrap();
         bird.set_area([0.0, 72.0, 2016.0, 300.0]);
         assert_eq!(bird.area.ground * bird.zoom, 1080.0);
     }

@@ -8,6 +8,13 @@ final class Choices {
     /** How high the Dock is, in points. Android does not tell, so the user can change it. */
     private static final int DOCK_HEIGHT = 64;
 
+    /** Of the bird, in percent. The same limits and steps as in core/src/settings.rs. */
+    static final int SMALLEST = 50;
+    static final int LARGEST = 100;
+    static final int SIZE_STEP = 5;
+    /** Smaller than on Windows: about as large as an app icon. */
+    private static final int SIZE = 75;
+
     private final SharedPreferences saved;
 
     Choices(Context context) {
@@ -20,6 +27,14 @@ final class Choices {
 
     void setMuted(boolean muted) {
         saved.edit().putBoolean("mute", muted).apply();
+    }
+
+    int size() {
+        return Math.max(SMALLEST, Math.min(LARGEST, saved.getInt("size", SIZE)));
+    }
+
+    void setSize(int percent) {
+        saved.edit().putInt("size", percent).apply();
     }
 
     int dockHeight() {

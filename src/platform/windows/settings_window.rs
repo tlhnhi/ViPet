@@ -3,7 +3,7 @@
 use super::desktop::{cursor, read_layout};
 use super::{SETTINGS_CHANGED, SETTINGS_DONE, last_error, notify, wide};
 use crate::character::Result;
-use crate::settings::{Clingy, Settings};
+use crate::settings::{Clingy, LARGEST, SIZE_STEP, SMALLEST, Settings, fit_size};
 use std::{mem, ptr};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
@@ -15,10 +15,11 @@ use windows_sys::core::PCWSTR;
 
 /// Missing from windows-sys.
 const TBM_GETPOS: u32 = WM_USER;
+const SS_RIGHT: i32 = 2;
 
 const STYLE: u32 = WS_CAPTION | WS_SYSMENU | WS_POPUP;
 const WIDTH: i32 = 380;
-const HEIGHT: i32 = 318;
+const HEIGHT: i32 = 356;
 /// Height of the first row, which is left out when there is only one character.
 const CHARACTER_ROW: i32 = 38;
 
@@ -29,21 +30,27 @@ const VOLUME: i32 = 104;
 const MUTE: i32 = 105;
 const FULLSCREEN: i32 = 106;
 const STARTUP: i32 = 107;
+/// Its positions are steps of `SIZE_STEP` percent.
+const SIZE: i32 = 108;
+const SIZE_TEXT: i32 = 109;
 
 /// Id, left, top, width and height of each control at 100% scaling.
-const PLACES: [(i32, i32, i32, i32, i32); 12] = [
+const PLACES: [(i32, i32, i32, i32, i32); 15] = [
     (201, 20, 24, 100, 20),
     (CHARACTER, 124, 20, 236, 240), // The height includes the open list.
-    (202, 20, 62, 100, 20),
-    (CLINGY, 124, 58, 236, 240),
-    (CLINGY_TEXT, 124, 88, 236, 50),
-    (203, 20, 148, 100, 20),
-    (VOLUME, 118, 144, 248, 30),
-    (MUTE, 124, 180, 236, 22),
-    (FULLSCREEN, 20, 214, 340, 22),
-    (STARTUP, 20, 242, 340, 22),
-    (204, 20, 273, 236, 34),
-    (IDCANCEL, 264, 276, 96, 28),
+    (205, 20, 62, 100, 20),
+    (SIZE, 118, 58, 200, 30),
+    (SIZE_TEXT, 320, 62, 40, 20),
+    (202, 20, 100, 100, 20),
+    (CLINGY, 124, 96, 236, 240),
+    (CLINGY_TEXT, 124, 126, 236, 50),
+    (203, 20, 186, 100, 20),
+    (VOLUME, 118, 182, 248, 30),
+    (MUTE, 124, 218, 236, 22),
+    (FULLSCREEN, 20, 252, 340, 22),
+    (STARTUP, 20, 280, 340, 22),
+    (204, 20, 311, 236, 34),
+    (IDCANCEL, 264, 314, 96, 28),
 ];
 
 pub struct SettingsWindow {
@@ -108,6 +115,9 @@ impl SettingsWindow {
                     SendMessageW(character, CB_ADDSTRING, 0, wide(name).as_ptr() as LPARAM);
                 }
             }
+            add(205, WC_STATICW, "Size", 0);
+            let size = add(SIZE, TRACKBAR_CLASSW, "Size", tab);
+            add(SIZE_TEXT, WC_STATICW, "", SS_RIGHT);
             add(202, WC_STATICW, "Clingy", 0);
             let clingy = add(CLINGY, WC_COMBOBOXW, "", list);
             add(CLINGY_TEXT, WC_STATICW, "", 0);
@@ -122,6 +132,9 @@ impl SettingsWindow {
             for level in Clingy::ALL {
                 SendMessageW(clingy, CB_ADDSTRING, 0, wide(level.label()).as_ptr() as LPARAM);
             }
+            let (low, high) = (SMALLEST / SIZE_STEP, LARGEST / SIZE_STEP);
+            SendMessageW(size, TBM_SETRANGE, 0, (high as isize) << 16 | low as isize);
+            SendMessageW(size, TBM_SETPAGESIZE, 0, 2);
             SendMessageW(volume, TBM_SETRANGE, 0, 100 << 16);
             SendMessageW(volume, TBM_SETPAGESIZE, 0, 10);
             let window = Self { hwnd, characters };
@@ -150,15 +163,20 @@ impl SettingsWindow {
         let character = self.characters.iter().position(|(id, _)| *id == settings.character);
         self.send(CHARACTER, CB_SETCURSEL, character.unwrap_or(usize::MAX), 0);
         self.send(CLINGY, CB_SETCURSEL, settings.clingy as usize, 0);
+        self.send(SIZE, TBM_SETPOS, 1, (settings.size / SIZE_STEP) as isize);
         self.send(VOLUME, TBM_SETPOS, 1, settings.volume as isize);
         for (id, on) in [(MUTE, settings.muted), (FULLSCREEN, settings.hide_in_fullscreen), (STARTUP, startup)] {
             self.send(id, BM_SETCHECK, on as usize, 0);
         }
-        self.describe(settings.clingy);
+        self.describe(settings);
     }
 
-    pub fn describe(&self, clingy: Clingy) {
-        unsafe { SetDlgItemTextW(self.hwnd, CLINGY_TEXT, wide(clingy.description()).as_ptr()) };
+    /// Updates the texts that explain the values.
+    pub fn describe(&self, settings: &Settings) {
+        unsafe {
+            SetDlgItemTextW(self.hwnd, CLINGY_TEXT, wide(settings.clingy.description()).as_ptr());
+            SetDlgItemTextW(self.hwnd, SIZE_TEXT, wide(&format!("{}%", settings.size)).as_ptr());
+        }
     }
 
     /// What the controls say now: the settings, and whether to start with Windows.
@@ -169,6 +187,7 @@ impl SettingsWindow {
         let clingy = Clingy::ALL.get(self.send(CLINGY, CB_GETCURSEL, 0, 0) as usize);
         let settings = Settings {
             character: character.map_or_else(|| old.character.clone(), |(id, _)| id.clone()),
+            size: fit_size(self.send(SIZE, TBM_GETPOS, 0, 0) as i64 * SIZE_STEP as i64),
             clingy: clingy.copied().unwrap_or(old.clingy),
             volume: self.send(VOLUME, TBM_GETPOS, 0, 0).clamp(0, 100) as u8,
             muted: checked(MUTE),
@@ -231,7 +250,8 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                 0
             }
             WM_HSCROLL => {
-                let done = (wparam & 0xFFFF) as u32 == TB_ENDTRACK;
+                // The mouse wheel only sends the first of these.
+                let done = matches!((wparam & 0xFFFF) as u32, TB_THUMBPOSITION | TB_ENDTRACK);
                 notify(if done { SETTINGS_CHANGED | SETTINGS_DONE } else { SETTINGS_CHANGED });
                 0
             }
