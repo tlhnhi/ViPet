@@ -250,7 +250,8 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                 0
             }
             WM_HSCROLL => {
-                let done = (wparam & 0xFFFF) as u32 == TB_ENDTRACK;
+                // The mouse wheel only sends the first of these.
+                let done = matches!((wparam & 0xFFFF) as u32, TB_THUMBPOSITION | TB_ENDTRACK);
                 notify(if done { SETTINGS_CHANGED | SETTINGS_DONE } else { SETTINGS_CHANGED });
                 0
             }

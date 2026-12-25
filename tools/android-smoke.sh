@@ -149,8 +149,12 @@ for _ in $(seq 5); do
 done
 [ -n "$slider" ] || fail 'the page has no slider for the size'
 read -r l t r b <<< "$slider"
-adb shell input tap $((l + 45)) $(((t + b) / 2))
-sleep 3; small=$(wide); shot 13-small
+for _ in $(seq 3); do # The bird itself may be over the slider.
+    adb shell input tap $((l + 45)) $(((t + b) / 2))
+    sleep 3; small=$(wide)
+    [ "$small" -ge "$before" ] || break
+done
+shot 13-small
 echo "width: $before, after the slider: $small"
 [ "$small" -lt $((before * 3 / 4)) ] || fail 'the bird did not get smaller'
 adb shell am force-stop $app

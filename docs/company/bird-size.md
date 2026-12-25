@@ -1,6 +1,6 @@
 # Bird size setting
 
-Status: **brief approved by the customer on 2026-12-25**, with all recommended values. Design challenged and decided. Built on the branch `bird-size`; being verified.
+Status: **brief approved by the customer on 2026-12-25**, with all recommended values. Design challenged and decided. Built on the branch `bird-size` and verified on Windows. Not pushed. Android is not built yet: only GitHub can do that.
 
 ## Problem
 
@@ -56,3 +56,9 @@ Out of scope: new art, resizing with a gesture or the mouse wheel, a size for ea
 - Changed: throw limit, hops and turning use the bird's scale on both systems; a flight to a note is aimed again; a bird that is coming back is never moved; the longest chase lasts longer for a small bird, so that it still crosses the screen; a failed load brings the old size back; a held bird stays under the pointer or the finger.
 - Measured: while the size changes at 200% display scaling, memory peaked at 64 MB, because two sets of pictures existed for a moment. Now the old ones are freed first, and it peaks at 41 MB. An added character still needs both, because it may fail to load.
 - Accepted: when the size changes in the seconds after the bird let go of a note, there can be a gap of up to 14 points between them.
+
+## Verification
+
+QA ran the program and extra tests. Criteria 1 to 6, 8 and 9 pass on Windows, after one fix: a size set with the mouse wheel was shown but not saved. The volume had the same fault, and is fixed too. For Android, the Rust half passes its tests, and the Java half has only been read. `tools/android-smoke.sh` checks the slider, the window and the saved size on emulators once the branch is on GitHub.
+
+Known: a `settings.toml` that is not valid TOML still resets every setting, as before. An added character can need up to 64 MB for a moment while its size changes at 200% display scaling.
