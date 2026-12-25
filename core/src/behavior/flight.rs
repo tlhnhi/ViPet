@@ -85,6 +85,22 @@ impl Pet {
         }
     }
 
+    /// Call this when the screen was turned. A flight now ends on the new ground, not where the old one was.
+    /// A pet that stands or falls finds the new ground by itself.
+    pub fn screen_turned(&mut self, world: &World) {
+        if self.activity != Activity::Fly {
+            return;
+        }
+        let Some(to) = self.flight.as_ref().map(|flight| flight.to) else {
+            return;
+        };
+        let (low, high) = world.walkway(None);
+        let ceiling = world.area.top + HEADROOM * world.scale();
+        self.x = self.x.clamp(low, high);
+        self.y = self.y.max(ceiling).min(world.area.ground);
+        self.take_off((to.0.clamp(low, high), world.area.ground), Goal::Land(None), world);
+    }
+
     /// Call this when the user chose another size. `world` has the bird of the new size.
     pub fn resized(&mut self, world: &World) {
         self.let_go_of_pointer();

@@ -8,6 +8,7 @@
 - The bird flies higher. Most flights now go up to between 60% and 95% of the height above it, also on wide screens, where it used to stay near the ground
 - Android: the bird loses feathers, when it takes off, preens or is annoyed. They fall, fade away, and never block your touches
 - Android: the bird is louder, and has a volume setting in the app. The app also says when you cannot hear the bird, and why
+- Android: the bird no longer leaves the screen for some seconds when you turn the phone while it flies
 - Windows: a volume that you set with the mouse wheel is now kept after a restart
 
 ## 2.0.0 (2026-12-24)

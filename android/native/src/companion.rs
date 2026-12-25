@@ -133,14 +133,17 @@ impl Companion {
         if turned || self.feather.as_mut().is_some_and(|feather| !feather.ground_moved(new.ground - old.ground)) {
             self.feather = None;
         }
-        if !turned && (new.ground - old.ground).abs() > 4.0 * scale {
-            self.pet.ground_moved(&World {
-                area: new,
-                character: &self.character,
-                pointer: None,
-                pointer_busy: false,
-                ledges: &Vec::new,
-            });
+        let world = World {
+            area: new,
+            character: &self.character,
+            pointer: None,
+            pointer_busy: false,
+            ledges: &Vec::new,
+        };
+        if turned {
+            self.pet.screen_turned(&world);
+        } else if (new.ground - old.ground).abs() > 4.0 * scale {
+            self.pet.ground_moved(&world);
         }
     }
 
@@ -628,6 +631,27 @@ mod tests {
             let step = bird.step(STEP);
             assert_eq!(bird.pet.y * bird.zoom, area[3]);
             assert!(step.x + bird.picture_size().0 as f32 * bird.zoom <= area[2] + 1.0);
+        }
+    }
+
+    #[test]
+    fn turning_the_phone_during_a_flight_keeps_the_bird_on_the_screen() {
+        let wide = [0.0, 72.0, 2016.0, 1080.0];
+        let mut bird = bird();
+        for moment in 1..=12 {
+            for after in [wide, PHONE] {
+                while bird.pet.activity != Activity::Fly {
+                    bird.step(STEP);
+                }
+                run(&mut bird, moment as f32 * 0.2);
+                bird.set_area(after);
+                for _ in 0..600 {
+                    bird.step(STEP);
+                    let (x, y) = (bird.pet.x * bird.zoom, bird.pet.y * bird.zoom);
+                    assert!((after[0]..=after[2]).contains(&x) && (after[1]..=after[3] + 1.0).contains(&y),
+                        "{moment}: at {x} {y} in {after:?}");
+                }
+            }
         }
     }
 

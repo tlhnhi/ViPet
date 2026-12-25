@@ -38,4 +38,5 @@ Out of scope: notes on Android, new sounds or art, a release.
 - Tests: 76 in the core and 18 for Android pass, and so does clippy. In simulated flights 67% to 71% were high on wide screens (81% with a window near the top) and 86% to 87% on upright ones, between 35% and 95% everywhere.
 - Windows, three copies for 75 seconds: 25 MB of memory, 0.2% to 0.8% of one CPU core.
 - An independent review found six defects, all fixed: a sideways jump at take-off from a window at the side, high escapes on wide screens, low flights to high windows, a feather that ignored a moving ground, a feather lost when the bird was picked up, and feathers of small birds that faded before landing.
+- The checks of the pull request found one more: a bird that was flying while the phone was turned flew on to its old landing spot, off the screen, for some seconds. 2.0.0 did that too. Fixed, with a test.
 - Not checked: how loud it is on a real phone, vibrate mode, other Android versions. **The cause of the silence on the customer's phone is not confirmed;** they will test it.
