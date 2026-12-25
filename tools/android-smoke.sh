@@ -194,6 +194,9 @@ if [ "$sdk" -ge 25 ]; then
     adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard || true
     sleep 3; shot 8-woken
     echo "CPU in 15 seconds: $((dark * 10)) ms with the screen off"
+    adb logcat -c; heard=''
+    for _ in $(seq 4); do annoy; sleep 2; heard=$(sounds); [ -z "$heard" ] || break; done
+    [ -n "$heard" ] || fail 'the bird hangs after the screen was off'
 else
     echo 'SKIPPED: the screen going off and on'
 fi
@@ -201,6 +204,39 @@ adb shell dumpsys meminfo $app | grep -E 'TOTAL|Native Heap|Dalvik Heap' | head 
 [ "$dark" -le 5 ] || fail 'the bird works while the screen is off'
 [ "$(process)" = "$pid" ] || fail 'the app ended or started again'
 [ -n "$(bird)" ] || fail 'the bird is gone'
+
+# After a minute with the screen off it goes to its nest, and a tap on its notification brings it back.
+if [ "$sdk" -ge 25 ]; then
+    adb shell input keyevent SLEEP; sleep 70
+    [ -z "$(bird)" ] || fail 'it did not go to its nest'
+    adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard || true
+    sleep 3; adb shell cmd statusbar expand-notifications; sleep 2; shot 8-nest; nest=''
+    for _ in $(seq 5); do
+        read_page; nest=$(grep 'text="Your bird went home"' <<< "$page_text" | grep -o 'bounds="[^"]*"' | head -1 | grep -oE '[0-9]+' | tr '\n' ' ') || true
+        [ -z "$nest" ] || break
+        sleep 1
+    done
+    [ -n "$nest" ] || fail 'no notification says that it went to its nest'
+    read -r l t r b <<< "$nest"
+    adb shell input tap $(((l + r) / 2)) $(((t + b) / 2)); sleep 4
+    adb shell cmd statusbar collapse; sleep 1; shot 8-called-back
+    [ -n "$(bird)" ] || fail 'the notification does not bring it back'
+    ! adb shell dumpsys notification | grep -q 'Your bird went home' || echo 'NOTE: Android still lists the notification'
+    adb logcat -c; heard=''
+    for _ in $(seq 4); do annoy; sleep 2; heard=$(sounds); [ -z "$heard" ] || break; done
+    [ -n "$heard" ] || fail 'the bird hangs after it came back'
+    # A phone may freeze the app before the minute is over. Then it goes as soon as it can.
+    # Getting the rights to freeze it restarts the connection, and adb may call that an error.
+    for _ in $(seq 5); do
+        adb root || true; sleep 3; adb wait-for-device || true
+        [ "$(adb shell id -u | tr -d '\r')" != 0 ] || break
+    done
+    frozen=$(process); adb shell input keyevent SLEEP; sleep 3
+    adb shell kill -STOP "$frozen"; sleep 65; [ -n "$(bird)" ] || fail 'the test did not freeze the app'
+    adb shell input keyevent WAKEUP; adb shell kill -CONT "$frozen"; adb shell wm dismiss-keyguard || true
+    sleep 6; [ -z "$(bird)" ] || fail 'it did not go to its nest after the app was frozen'
+    echo 'went to its nest, came back, and went again after the app was frozen'
+fi
 
 # A tap at the left end of the slider makes the bird smaller, and it stays so after a restart.
 wide() { local l r; read -r l _ r _ <<< "$(bird)"; echo $((r - l)); }

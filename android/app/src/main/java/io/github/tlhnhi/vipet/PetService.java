@@ -36,6 +36,15 @@ public final class PetService extends Service {
     /** Milliseconds between looks for the home screen, and for the keyboard on older versions. */
     private static final int LOOK_FOR_HOME = 1000;
 
+    /**
+     * Milliseconds between looks whether the screen is on again. They do not wake the phone: this time only
+     * passes while its processor runs anyway.
+     */
+    private static final int LOOK_FOR_LIGHT = 3000;
+
+    /** Milliseconds with the screen off after which the bird goes to its nest, and the app ends. */
+    private static final int WAITS_FOR_YOU = 60_000;
+
     /** Milliseconds that the slider must rest first, because loading the pictures again takes a moment. */
     private static final int BEFORE_NEW_SIZE = 80;
 
@@ -45,10 +54,13 @@ public final class PetService extends Service {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable nextStep = this::step;
     private final Runnable nextLook = this::lookForHome;
+    private final Runnable nextLight = this::lookForLight;
+    private final Runnable missedMessage = () -> Report.log(this, "woke up without a message from Android");
     private final Runnable newSize = this::resize;
     private final float[] result = new float[Bird.STEP_SIZE];
     private Choices choices;
     private Speaker speaker;
+    private PowerManager power;
     private WindowManager windows;
     private WindowManager.LayoutParams place;
     /** Screen pixels for each pixel of the pictures. */
@@ -63,6 +75,8 @@ public final class PetService extends Service {
     private long lastStep;
     private boolean paused;
     private boolean asleep;
+    /** When the screen went off. This clock also runs while the phone sleeps or freezes the app. */
+    private long darkSince;
 
     static boolean isAllowed(Context context) {
         return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(context);
@@ -104,13 +118,19 @@ public final class PetService extends Service {
         IntentFilter onAndOff = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         onAndOff.addAction(Intent.ACTION_SCREEN_ON);
         registerReceiver(screenChanged, onAndOff);
-        asleep = !((PowerManager) getSystemService(POWER_SERVICE)).isInteractive();
+        power = (PowerManager) getSystemService(POWER_SERVICE);
+        asleep = !power.isInteractive();
+        if (asleep) {
+            darkSince = SystemClock.elapsedRealtime();
+            handler.postDelayed(nextLight, LOOK_FOR_LIGHT);
+        }
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int id) {
         // Android ends the app if this does not happen right after every start.
         showNotification();
+        PetNotification.hideNest(this);
         String action = intent == null ? null : intent.getAction();
         if (QUIT.equals(action) || !isAllowed(this)) {
             Report.log(this, QUIT.equals(action) ? "quit" : "stopped: not allowed over other apps");
@@ -267,6 +287,10 @@ public final class PetService extends Service {
         if (view == null || asleep) {
             return;
         }
+        if (!power.isInteractive()) {
+            fallAsleep();
+            return;
+        }
         screen.lookForHome();
         areaMayHaveChanged();
         handler.postDelayed(nextLook, LOOK_FOR_HOME);
@@ -304,22 +328,75 @@ public final class PetService extends Service {
     private final BroadcastReceiver screenChanged = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            asleep = Intent.ACTION_SCREEN_OFF.equals(intent.getAction());
-            if (asleep) {
-                handler.removeCallbacks(nextStep);
-                handler.removeCallbacks(nextLook);
-                speaker.stop();
-                if (view != null) {
-                    Bird.dropFeather(bird);
-                    feather.show(0, 0, 0);
-                }
+            handler.removeCallbacks(missedMessage);
+            // A message can come late, so what counts is how the screen is now.
+            if (power.isInteractive()) {
+                wakeUp();
             } else {
-                lastStep = SystemClock.uptimeMillis();
-                stepNow();
-                lookForHome();
+                fallAsleep();
             }
         }
     };
+
+    private void fallAsleep() {
+        if (!asleep) {
+            asleep = true;
+            darkSince = SystemClock.elapsedRealtime();
+        }
+        handler.removeCallbacks(nextStep);
+        handler.removeCallbacks(nextLook);
+        handler.removeCallbacks(nextLight);
+        handler.postDelayed(nextLight, LOOK_FOR_LIGHT);
+        speaker.stop();
+        if (view != null) {
+            Bird.dropFeather(bird);
+            feather.show(0, 0, 0);
+        }
+    }
+
+    private void wakeUp() {
+        handler.removeCallbacks(nextLight);
+        if (!asleep) {
+            return;
+        }
+        if (waitedTooLong()) { // The phone slept or froze the app, so that it could not go earlier.
+            goToNest();
+            return;
+        }
+        asleep = false;
+        lastStep = SystemClock.uptimeMillis();
+        if (view != null) {
+            view.invalidate(); // Android may have thrown the picture away meanwhile.
+        }
+        updateArea();
+        lookForHome();
+    }
+
+    /** Some phones freeze apps while they are locked, and the message that the screen is on can get lost. */
+    private void lookForLight() {
+        if (power.isInteractive()) {
+            handler.postDelayed(missedMessage, 2 * LOOK_FOR_LIGHT); // Unless it is only a little late.
+            wakeUp();
+        } else if (waitedTooLong()) {
+            goToNest();
+        } else {
+            handler.postDelayed(nextLight, LOOK_FOR_LIGHT);
+        }
+    }
+
+    private boolean waitedTooLong() {
+        return SystemClock.elapsedRealtime() - darkSince >= WAITS_FOR_YOU;
+    }
+
+    /** Ends the app, and leaves a notification that brings the bird back. */
+    private void goToNest() {
+        long seconds = (SystemClock.elapsedRealtime() - darkSince) / 1000;
+        Report.log(this, "went to its nest, " + seconds + " seconds after the screen went off");
+        handler.removeCallbacksAndMessages(null);
+        stopForeground(true);
+        PetNotification.showNest(this);
+        stopSelf();
+    }
 
     private void stepNow() {
         handler.removeCallbacks(nextStep);

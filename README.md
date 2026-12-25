@@ -31,6 +31,8 @@ For phones with Android 5 or later, with the masked or the euwing lovebird.
 
 Tap the bird, rub it, or hold your finger on it to pick it up. Now and then it loses a feather, which falls and fades away. It walks along the bottom of the screen, and on top of the keyboard when that is open. To let it walk on the Dock of the home screen, tap **Let it walk on the Dock** in ViPet and allow "Usage access". That is optional: ViPet uses it only to know whether the home screen is open. Pause, mute and quit are in the notification and in the app. If the bird is too large or too small for you, move **Size of the bird** in the app, from 50% to 100%; it starts at 75%.
 
+**My bird is gone after I locked the phone.** When the screen has been off for a minute, the bird goes to its nest to rest and ViPet ends. Tap the notification "Your bird went home", or open ViPet, to bring it back.
+
 **I hear nothing on my phone.** The bird is silent on purpose while your phone is on silent or vibrate, and during a call. Open ViPet: under **Volume of the bird** it says whether you can hear the bird now, and if not, why. Its sounds follow the media volume of your phone.
 
 Some apps, such as Contacts on newer versions of Android, hide everything that floats over them, and the bird with it. [docs/ANDROID-TESTING.md](docs/ANDROID-TESTING.md) has test cases for anyone who wants to help. The rest of this page is about Windows.

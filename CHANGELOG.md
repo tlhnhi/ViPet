@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.1 (2026-12-25)
+
+- Android: when the screen has been off for a minute, the bird goes to its nest and ViPet ends. A notification says so; tap it, or open ViPet, to bring the bird back
+- Android: the bird no longer hangs after the phone was locked. It now looks for itself whether the screen is on, instead of relying on a message from Android
+
 ## 2.1.0 (2026-12-25)
 
 - You can choose the size of the bird, from 50% to 100%, in the settings on Windows and in the app on Android. It changes right away
