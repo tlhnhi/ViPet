@@ -1,6 +1,6 @@
 # Testing ViPet on an Android phone
 
-For version **2.0.0**. You need only the phone: everything is downloaded from GitHub. Plan about 40 minutes, plus one hour in which you use the phone as usual (part D).
+For version **2.1.0**. You need only the phone: everything is downloaded from GitHub. Plan about 40 minutes, plus one hour in which you use the phone as usual (part D).
 
 **Short on time?** Do the cases marked ★ first.
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0 (2026-12-25)
 
 - You can choose the size of the bird, from 50% to 100%, in the settings on Windows and in the app on Android. It changes right away
 - Windows: the bird stays as large as it was until you change it

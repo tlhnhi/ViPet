@@ -1,6 +1,6 @@
 # Feathers, sound and higher flights
 
-Status: **brief approved by the customer on 2026-12-25.** Built and verified on the local branch `feathers-sound-height`, and delivered for the customer's judgement. The temporary branch on GitHub is deleted. **Not approved:** merging, tagging or releasing.
+Status: **brief approved by the customer on 2026-12-25.** Built and verified on the local branch `feathers-sound-height`, and delivered. On 2026-12-25 the customer approved publishing it as 2.1.0. The temporary branch on GitHub is deleted.
 
 ## Problem
 
