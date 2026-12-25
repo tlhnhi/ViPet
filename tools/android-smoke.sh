@@ -32,10 +32,17 @@ annoy() {
     adb shell "input tap $x $y; input tap $x $y; input tap $x $y"
 }
 sounds() { adb logcat -d -s ViPet | tr -d '\r' | grep -o 'Sound: .*' || true; }
-# The page of the app, with each part on its own line.
-page() {
+read_page() {
     adb shell uiautomator dump /sdcard/page.xml > /dev/null 2>&1 || true
     page_text=$(adb shell cat /sdcard/page.xml | tr '>' '\n') || true
+}
+# The page of the app, with each part on its own line. The tap through the feather can open an old app of the emulator,
+# and Android then covers the page with a warning about that app.
+page() {
+    read_page
+    if grep -q 'built for an older version' <<< "$page_text"; then
+        echo 'closing a warning about another app'; adb shell input keyevent 4; sleep 1; read_page
+    fi
 }
 # The size of the screen the way it is held now, as in 1080x1920.
 screen() { adb shell dumpsys window displays | tr -d '\r' | grep -o 'cur=[0-9]*x[0-9]*' | head -1 | cut -d= -f2; }
