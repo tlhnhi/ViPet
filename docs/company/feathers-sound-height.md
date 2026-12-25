@@ -1,6 +1,6 @@
 # Feathers, sound and higher flights
 
-Status: **brief approved by the customer on 2026-12-25.** Building on the branch `feathers-sound-height`. The customer allowed pushing a temporary branch to test on GitHub, to be deleted afterwards. **Not approved:** merging, tagging or releasing.
+Status: **brief approved by the customer on 2026-12-25.** Built and verified on the local branch `feathers-sound-height`, and delivered for the customer's judgement. The temporary branch on GitHub is deleted. **Not approved:** merging, tagging or releasing.
 
 ## Problem
 
@@ -31,3 +31,11 @@ Out of scope: notes on Android, new sounds or art, a release.
 - **Feathers.** `core/src/props.rs` has their fall and fading, for both systems. `Pet::sheds` lets a bird with Clingy off lose feathers as with Mild. On Android the Rust half moves one feather at a time and `step` tells where it is; Java shows it in its own window, which is there from the start, behind the bird, and invisible without a feather.
 - **Why one feather:** from Android 12, touches do not pass through windows of another app that together cover more than 80%. The feather's window has at most that opacity, and two that overlap would block touches. A new feather replaces the old one.
 - **Sound.** Volume slider in the app, 70 at first (49% of the samples, three times as loud as before). Letting go of it plays a chirp. Under it the page says whether the bird is silent now and why. The test report has the same, and how much of the last sound was played. Each finished sound is written to the Android log, which the emulator test reads.
+
+## Verification
+
+- Final emulator run on GitHub (51756917104): Android 7, 9, 11 and 14 all passed. Whole sounds were played, a feather fell, and on Android 14 it was 80% opaque and a touch passed through it.
+- Tests: 76 in the core and 18 for Android pass, and so does clippy. In simulated flights 67% to 71% were high on wide screens (81% with a window near the top) and 86% to 87% on upright ones, between 35% and 95% everywhere.
+- Windows, three copies for 75 seconds: 25 MB of memory, 0.2% to 0.8% of one CPU core.
+- An independent review found six defects, all fixed: a sideways jump at take-off from a window at the side, high escapes on wide screens, low flights to high windows, a feather that ignored a moving ground, a feather lost when the bird was picked up, and feathers of small birds that faded before landing.
+- Not checked: how loud it is on a real phone, vibrate mode, other Android versions. **The cause of the silence on the customer's phone is not confirmed;** they will test it.
