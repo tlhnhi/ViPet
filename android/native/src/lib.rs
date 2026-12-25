@@ -78,7 +78,8 @@ extern "system" fn Java_io_github_tlhnhi_vipet_Bird_setArea(
 }
 
 /// `out` receives: x and y of the picture, seconds until the next step, whether the picture is
-/// a new one, and the sample rate and channels of a sound to play (0 for no sound).
+/// a new one, the sample rate and channels of a sound to play (0 for no sound), and x, y and opacity
+/// of the feather (0 for no feather).
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_github_tlhnhi_vipet_Bird_step(
     env: JNIEnv, _: JClass, handle: jlong, seconds: jfloat, out: JFloatArray,
@@ -86,7 +87,9 @@ extern "system" fn Java_io_github_tlhnhi_vipet_Bird_step(
     let step = unsafe { bird(handle) }.step(seconds);
     let (rate, channels) = step.sound.unwrap_or((0, 0));
     let new = if step.new_picture { 1.0 } else { 0.0 };
-    let _ = env.set_float_array_region(&out, 0, &[step.x, step.y, step.next, new, rate as f32, channels as f32]);
+    let (x, y, opacity) = step.feather.unwrap_or_default();
+    let all = [step.x, step.y, step.next, new, rate as f32, channels as f32, x, y, opacity];
+    let _ = env.set_float_array_region(&out, 0, &all);
 }
 
 /// Copies the current picture into a direct buffer, as premultiplied RGBA.
@@ -96,6 +99,38 @@ extern "system" fn Java_io_github_tlhnhi_vipet_Bird_draw(env: JNIEnv, _: JClass,
         // SAFETY: Java keeps the buffer until this returns, and nothing else uses it meanwhile.
         unsafe { bird(handle).draw(std::slice::from_raw_parts_mut(start, size)) };
     }
+}
+
+/// `size` receives the width and the height of the picture of a feather.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_tlhnhi_vipet_Bird_featherSize(env: JNIEnv, _: JClass, handle: jlong, size: JIntArray) {
+    let (width, height) = unsafe { bird(handle) }.feather_size();
+    let _ = env.set_int_array_region(&size, 0, &[width as jint, height as jint]);
+}
+
+/// Like `draw`, for the feather.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_tlhnhi_vipet_Bird_drawFeather(env: JNIEnv, _: JClass, handle: jlong, buffer: JByteBuffer) {
+    if let (Ok(start), Ok(size)) = (env.get_direct_buffer_address(&buffer), env.get_direct_buffer_capacity(&buffer)) {
+        // SAFETY: Java keeps the buffer until this returns, and nothing else uses it meanwhile.
+        unsafe { bird(handle).draw_feather(std::slice::from_raw_parts_mut(start, size)) };
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_tlhnhi_vipet_Bird_dropFeather(_: JNIEnv, _: JClass, handle: jlong) {
+    unsafe { bird(handle) }.drop_feather();
+}
+
+/// In percent.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_tlhnhi_vipet_Bird_setVolume(_: JNIEnv, _: JClass, handle: jlong, volume: jint) {
+    unsafe { bird(handle) }.set_volume(volume);
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_tlhnhi_vipet_Bird_chirp(_: JNIEnv, _: JClass, handle: jlong) {
+    unsafe { bird(handle) }.chirp();
 }
 
 /// The 16-bit samples of the sound that the last step asked for.

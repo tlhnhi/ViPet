@@ -5,9 +5,12 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.view.View;
 import android.widget.Button;
@@ -23,6 +26,9 @@ public final class MainActivity extends Activity {
     private static final int LOWEST_DOCK = 40;
     private static final int HIGHEST_DOCK = 240;
 
+    /** Milliseconds between looks at what keeps the bird silent, because Android does not tell about all of it. */
+    private static final int LOOK_FOR_SILENCE = 1000;
+
     /** The one that is open, or null. */
     private static MainActivity open;
 
@@ -30,6 +36,10 @@ public final class MainActivity extends Activity {
     private Button main;
     private Button pause;
     private Button mute;
+    private Speaker speaker;
+    private TextView sound;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable nextLook = this::lookForSilence;
     private TextView dockHelp;
     private Button dock;
     private SeekBar dockHeight;
@@ -46,6 +56,7 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         Report.catchCrashes(this);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC); // For the buttons of the phone, while this page is open.
         quit = state != null && state.getBoolean("quit");
         int space = Math.round(20 * getResources().getDisplayMetrics().density);
         LinearLayout page = new LinearLayout(this);
@@ -61,8 +72,9 @@ public final class MainActivity extends Activity {
         pause = button(page, view -> PetService.send(this, PetService.PAUSE));
         mute = button(page, view -> PetService.send(this, PetService.MUTE));
         text(page, "Tap the bird to surprise it. Rub it to pet it. Hold your finger on it to pick it up, "
-                + "then move it, drop it or throw it.\n\nIt is silent while your phone is on silent or vibrate.", 16);
+                + "then move it, drop it or throw it.", 16);
         Choices choices = new Choices(this);
+        addVolume(page, choices);
         addSize(page, choices);
         dockHelp = text(page, "", 16);
         dock = button(page, view -> openUsageAccess());
@@ -109,6 +121,54 @@ public final class MainActivity extends Activity {
 
         @Override
         public void onStopTrackingTouch(SeekBar bar) {}
+    }
+
+    private void addVolume(LinearLayout page, Choices choices) {
+        speaker = new Speaker(this, choices);
+        TextView label = text(page, "", 16);
+        SeekBar volume = new SeekBar(this);
+        volume.setMax(100);
+        volume.setKeyProgressIncrement(10);
+        volume.setContentDescription("Volume of the bird");
+        volume.setProgress(choices.volume());
+        label.setText("Volume of the bird: " + choices.volume() + "%");
+        volume.setOnSeekBarChangeListener(new Moved() {
+            @Override
+            void to(int progress) {
+                choices.setVolume(progress);
+                label.setText("Volume of the bird: " + progress + "%");
+                changed(false);
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar bar) {
+                changed(true);
+            }
+
+            private void changed(boolean done) {
+                if (PetService.running != null) {
+                    PetService.running.volumeChanged(done);
+                }
+                showSilence();
+            }
+        });
+        page.addView(volume);
+        sound = text(page, "", 16);
+    }
+
+    private void showSilence() {
+        String why = speaker.whySilent();
+        String now = why == null
+                ? "You can hear it at the media volume of your phone. It is silent while your phone is on silent or vibrate."
+                : "You cannot hear the bird now, because " + why + ".";
+        if (!now.contentEquals(sound.getText())) {
+            sound.setText(now);
+        }
+    }
+
+    private void lookForSilence() {
+        showSilence();
+        handler.postDelayed(nextLook, LOOK_FOR_SILENCE);
     }
 
     private void addSize(LinearLayout page, Choices choices) {
@@ -177,11 +237,14 @@ public final class MainActivity extends Activity {
             PetService.send(this, null);
         }
         show();
+        handler.removeCallbacks(nextLook);
+        lookForSilence();
     }
 
     @Override
     protected void onPause() {
         open = null;
+        handler.removeCallbacks(nextLook);
         showDock(false);
         super.onPause();
     }
@@ -201,6 +264,7 @@ public final class MainActivity extends Activity {
     }
 
     private void show() {
+        showSilence();
         PetService service = PetService.running;
         boolean allowed = PetService.isAllowed(this);
         status.setText(!allowed

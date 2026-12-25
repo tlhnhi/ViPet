@@ -31,6 +31,8 @@ const HOP_LENGTH: f32 = 30.0;
 const HOP_HEIGHT: f32 = 16.0;
 /// Seconds between looks at the windows, while the pet depends on one.
 const LEDGE_CHECK: f64 = 0.15;
+/// The chance of a feather at a takeoff or while preening.
+const MILD_SHEDDING: f32 = 0.25;
 const USER_IS_AWAY: f64 = 90.0;
 const SECONDS_BETWEEN_THEFTS: f64 = 90.0;
 
@@ -105,6 +107,10 @@ pub struct Pet {
     last_poke: f64,
     looks_up: bool,
     pub clingy: Clingy,
+    /// Loses feathers also when `clingy` is off, as often as with Mild. For phones, which have no pointer.
+    pub sheds: bool,
+    /// It falls a little later in this flight.
+    feather_is_loose: bool,
     paused: bool,
     next_sound: f32,
     last_note: f64,
@@ -159,6 +165,8 @@ impl Pet {
             last_poke: f64::NEG_INFINITY,
             looks_up: false,
             clingy: Clingy::default(),
+            sheds: false,
+            feather_is_loose: false,
             paused: false,
             next_sound: 0.0,
             last_note: 0.0,
@@ -248,6 +256,7 @@ impl Pet {
         self.elapsed = 0.0;
         self.next_ledge_check = self.clock;
         self.next_sound = 0.0;
+        self.feather_is_loose = false;
     }
 
     pub fn take_events(&mut self) -> Vec<Event> {
@@ -290,9 +299,18 @@ impl Pet {
 
     /// Loses a feather, with this chance.
     fn shed(&mut self, chance: f32, scale: f32) {
-        if self.clingy != Clingy::Off && self.rng.unit() < chance {
-            self.events.push(Event::Feather { x: self.x, y: self.y - 45.0 * scale });
+        if (self.sheds || self.clingy != Clingy::Off) && self.rng.unit() < chance {
+            // From the ground it would be down at once, and a phone has no windows to fly from.
+            if self.sheds && self.activity == Activity::Fly {
+                self.feather_is_loose = true;
+            } else {
+                self.lose_feather(scale);
+            }
         }
+    }
+
+    fn lose_feather(&mut self, scale: f32) {
+        self.events.push(Event::Feather { x: self.x, y: self.y - 45.0 * scale });
     }
 
     pub fn update(&mut self, dt: f32, world: &World) {
@@ -382,8 +400,8 @@ impl Pet {
 
     fn choose_next(&mut self, world: &World) {
         if self.activity == Activity::Annoyed {
-            self.shed(1.0, world.scale());
-            return self.fly_somewhere(world, self.perch.map(|l| l.window));
+            self.fly_somewhere(world, self.perch.map(|l| l.window));
+            return self.shed(1.0, world.scale());
         }
         // Always pause between activities, so that changes look natural.
         if self.activity != Activity::Idle {
@@ -397,8 +415,8 @@ impl Pet {
         }
         // Follow, ride, steal, note; the chance of loose feathers; seconds between notes.
         let ([follow, ride, steal, note], loose, note_gap) = match self.clingy {
-            Clingy::Off => ([0.0; 4], 0.0, f64::INFINITY),
-            Clingy::Mild => ([13.0, 3.0, 0.0, 3.0], 0.25, 180.0),
+            Clingy::Off => ([0.0; 4], if self.sheds { MILD_SHEDDING } else { 0.0 }, f64::INFINITY),
+            Clingy::Mild => ([13.0, 3.0, 0.0, 3.0], MILD_SHEDDING, 180.0),
             Clingy::Needy => ([22.0, 6.0, 7.0, 7.0], 0.5, 60.0),
         };
         let still_for = self.clock - self.pointer_moved_at;
@@ -448,8 +466,8 @@ impl Pet {
         }
         match choice {
             Activity::Fly => {
-                self.shed(loose, world.scale());
-                return self.fly_somewhere(world, None);
+                self.fly_somewhere(world, None);
+                return self.shed(loose, world.scale());
             }
             Activity::Ride => return self.fly_to_pointer(world, false, 0),
             Activity::Steal => {

@@ -29,7 +29,9 @@ For phones with Android 5 or later, with the masked or the euwing lovebird.
 2. Open the file. Android asks whether your browser may install apps; allow it. If Play Protect warns about an unknown app, choose to install anyway.
 3. Open **ViPet** and give it permission to display over other apps.
 
-Tap the bird, rub it, or hold your finger on it to pick it up. It walks along the bottom of the screen, and on top of the keyboard when that is open. To let it walk on the Dock of the home screen, tap **Let it walk on the Dock** in ViPet and allow "Usage access". That is optional: ViPet uses it only to know whether the home screen is open. Pause, mute and quit are in the notification and in the app. If the bird is too large or too small for you, move **Size of the bird** in the app, from 50% to 100%; it starts at 75%.
+Tap the bird, rub it, or hold your finger on it to pick it up. Now and then it loses a feather, which falls and fades away. It walks along the bottom of the screen, and on top of the keyboard when that is open. To let it walk on the Dock of the home screen, tap **Let it walk on the Dock** in ViPet and allow "Usage access". That is optional: ViPet uses it only to know whether the home screen is open. Pause, mute and quit are in the notification and in the app. If the bird is too large or too small for you, move **Size of the bird** in the app, from 50% to 100%; it starts at 75%.
+
+**I hear nothing on my phone.** The bird is silent on purpose while your phone is on silent or vibrate, and during a call. Open ViPet: under **Volume of the bird** it says whether you can hear the bird now, and if not, why. Its sounds follow the media volume of your phone.
 
 Some apps, such as Contacts on newer versions of Android, hide everything that floats over them, and the bird with it. [docs/ANDROID-TESTING.md](docs/ANDROID-TESTING.md) has test cases for anyone who wants to help. The rest of this page is about Windows.
 
@@ -148,7 +150,7 @@ Each program has one character built in: the one in `characters` that the `VIPET
 
 [CHANGELOG.md](CHANGELOG.md) lists what changed. [docs/RELEASING.md](docs/RELEASING.md) explains how to publish a version.
 
-Code layout: `core/` is what every system shares: `behavior/` decides what the pet does, `scenery.rs` finds window edges to stand on, `character.rs` loads artwork and sounds, and `settings.rs` keeps the user's choices. `src/platform/` holds everything specific to Windows.
+Code layout: `core/` is what every system shares: `behavior/` decides what the pet does, `scenery.rs` finds window edges to stand on, `character.rs` loads artwork and sounds, `props.rs` makes feathers fall and things fade, and `settings.rs` keeps the user's choices. `src/platform/` holds everything specific to Windows.
 
 `android/` has the Android app: `android/native` is its Rust half, and `android/app` the Java half. GitHub builds it and tries it on emulators, so you need no Android tools; to build it yourself, see the top of `tools/package-android.ps1`.
 

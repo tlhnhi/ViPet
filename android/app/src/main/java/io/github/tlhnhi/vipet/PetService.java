@@ -54,6 +54,7 @@ public final class PetService extends Service {
     /** Screen pixels for each pixel of the pictures. */
     private float zoom;
     private BirdView view;
+    private FeatherWindow feather;
     private ScreenArea screen;
     private Rect lastArea = new Rect();
     private Bitmap picture;
@@ -84,6 +85,10 @@ public final class PetService extends Service {
         return choices.isMuted();
     }
 
+    String describeSound() {
+        return speaker.describe();
+    }
+
     @Override
     public IBinder onBind(Intent intent) {
         return null;
@@ -95,7 +100,7 @@ public final class PetService extends Service {
         running = this;
         Report.catchCrashes(this);
         choices = new Choices(this);
-        speaker = new Speaker(this);
+        speaker = new Speaker(this, choices);
         IntentFilter onAndOff = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         onAndOff.addAction(Intent.ACTION_SCREEN_ON);
         registerReceiver(screenChanged, onAndOff);
@@ -144,6 +149,10 @@ public final class PetService extends Service {
             windows.removeViewImmediate(view);
             view = null;
         }
+        if (feather != null) {
+            feather.remove();
+            feather = null;
+        }
         if (screen != null) {
             screen.removeFeeler();
         }
@@ -172,6 +181,7 @@ public final class PetService extends Service {
         int[] pictures = new int[2];
         bird = Bird.create(density, choices.size(), System.nanoTime(),
                 area.left, area.top, area.right, area.bottom, pictures);
+        Bird.setVolume(bird, choices.volume());
         // The Rust half makes pictures of at most two pixels for each point.
         zoom = density / Math.min(density, 2f);
         place = new WindowManager.LayoutParams(
@@ -194,6 +204,8 @@ public final class PetService extends Service {
         takeStep();
         screen.addFeeler(context, type, this::areaMayHaveChanged); // First, so that the bird is above it.
         try {
+            feather = new FeatherWindow(context, windows, type);
+            feather.readPicture(bird, zoom);
             windows.addView(view, place);
         } catch (WindowManager.BadTokenException | SecurityException e) {
             Report.log(this, "Android refused the window: " + e.getMessage());
@@ -226,12 +238,27 @@ public final class PetService extends Service {
         int[] pictures = new int[2];
         Bird.setSize(bird, choices.size(), pictures);
         makeRoomFor(pictures);
+        if (feather != null) {
+            feather.readPicture(bird, zoom);
+        }
         lastStep = SystemClock.uptimeMillis(); // The bird must not jump by the time that this took.
         // Also while the screen is off, because the new window needs its new picture.
         handler.removeCallbacks(nextStep);
         takeStep();
         if (view.isAttachedToWindow()) {
             windows.updateViewLayout(view, place);
+        }
+    }
+
+    /** The user is moving the slider, or let go of it and wants to hear the result. */
+    void volumeChanged(boolean done) {
+        if (view == null) {
+            return;
+        }
+        Bird.setVolume(bird, choices.volume());
+        if (done) {
+            Bird.chirp(bird);
+            stepNow();
         }
     }
 
@@ -282,6 +309,10 @@ public final class PetService extends Service {
                 handler.removeCallbacks(nextStep);
                 handler.removeCallbacks(nextLook);
                 speaker.stop();
+                if (view != null) {
+                    Bird.dropFeather(bird);
+                    feather.show(0, 0, 0);
+                }
             } else {
                 lastStep = SystemClock.uptimeMillis();
                 stepNow();
@@ -320,7 +351,10 @@ public final class PetService extends Service {
             picture.copyPixelsFromBuffer(pixels);
             view.invalidate();
         }
-        if (result[Bird.SOUND_RATE] != 0 && !isMuted() && speaker.isWelcome()) {
+        if (feather != null) {
+            feather.show((int) result[Bird.FEATHER_X], (int) result[Bird.FEATHER_Y], result[Bird.FEATHER_OPACITY]);
+        }
+        if (result[Bird.SOUND_RATE] != 0) {
             speaker.play(Bird.sound(bird), (int) result[Bird.SOUND_RATE], (int) result[Bird.SOUND_CHANNELS]);
         }
         if (!asleep) {

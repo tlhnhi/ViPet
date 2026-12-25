@@ -5,21 +5,18 @@ use super::{last_error, wide};
 use crate::behavior::NOTE_WIDTH;
 use crate::character::{Image, Result};
 use crate::scenery::Area;
-use std::f32::consts::TAU;
 use std::{mem, ptr};
+use vipet_core::props::{self, FADE_IN, FEATHER_LIFE, Feather};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const MAX_PROPS: usize = 40;
-const FADE_IN: f32 = 0.15;
-const FADE_OUT: f32 = 1.2;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
-    /// Sinks to this height.
-    Feather { ground: f32 },
+    Feather(Feather),
     Note,
 }
 
@@ -99,8 +96,8 @@ impl Props {
 
     pub fn feather(&mut self, image: &Image, x: f32, y: f32, ground: f32) -> Result<()> {
         let canvas = Canvas::from_image(image)?;
-        let (w, h) = (image.width as f32, image.height as f32);
-        self.add(canvas, Kind::Feather { ground: ground - h }, x - w / 2.0, y - h / 2.0, 11.0, None)
+        let feather = Feather::new((x, y), (image.width as f32, image.height as f32), ground);
+        self.add(canvas, Kind::Feather(feather), feather.x, feather.y, FEATHER_LIFE, None)
     }
 
     /// Puts a note on the ground in the pet's beak. `pull` is what `Pet::pulls_note` returned.
@@ -142,11 +139,9 @@ impl Props {
     pub fn update(&mut self, dt: f32, scale: f32) -> Result<()> {
         for prop in self.items.iter_mut().filter(|p| !p.held) {
             prop.age += dt;
-            if let Kind::Feather { ground } = prop.kind
-                && prop.y < ground
-            {
-                prop.y = (prop.y + 48.0 * scale * dt).min(ground);
-                prop.x += 46.0 * scale * (prop.age * 0.55 * TAU).cos() * dt;
+            if let Kind::Feather(feather) = &mut prop.kind {
+                feather.update(dt, scale);
+                (prop.x, prop.y) = (feather.x, feather.y);
             }
         }
         self.items.retain(|p| p.age < p.life);
@@ -161,7 +156,7 @@ impl Props {
 
 impl Prop {
     fn show(&mut self) -> Result<()> {
-        let opacity = (self.age / FADE_IN).min((self.life - self.age) / FADE_OUT).clamp(0.0, 1.0);
+        let opacity = props::opacity(self.age, self.life);
         let now = (self.x.round() as i32, self.y.round() as i32, (opacity * 255.0) as u8);
         if self.shown != Some(now) {
             let cut = self.area.map_or((0, 0), |area| self.canvas.past_sides(now.0, &area));
@@ -175,12 +170,9 @@ impl Prop {
         if self.held {
             return f32::INFINITY; // It moves with the pet.
         }
-        let sinking = matches!(self.kind, Kind::Feather { ground } if self.y < ground);
-        if sinking || self.age < FADE_IN {
-            1.0 / 40.0
-        } else {
-            // Fading needs few steps to look smooth.
-            (self.life - FADE_OUT - self.age).max(1.0 / 15.0)
+        match &self.kind {
+            Kind::Feather(feather) => feather.next_update_in(),
+            Kind::Note => props::next_fade_in(self.age, self.life),
         }
     }
 }

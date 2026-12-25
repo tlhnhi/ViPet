@@ -102,7 +102,7 @@ fn flights_and_hops_move_smoothly() {
 }
 
 #[test]
-fn flies_often_and_uses_the_height_of_an_upright_screen() {
+fn flies_often_without_jumps_or_leaving_the_screen() {
     let c = green_lovebird();
     let phone = Area { left: 0.0, right: 360.0, top: 24.0, ground: 700.0 };
     // Flights in an hour, the part of the time in the air, and how high it gets.
@@ -131,7 +131,6 @@ fn flies_often_and_uses_the_height_of_an_upright_screen() {
     assert!(flights > 120 && airborne < 0.25 && height > 450.0, "{flights}, {airborne}, {height}");
     let (flights, airborne, _) = live(AREA, &[SHELF]);
     assert!(flights > 90 && airborne < 0.12, "{flights}, {airborne}");
-    assert!(live(AREA, &[]).2 <= 90.0, "a wide screen without windows keeps its low flights");
 }
 
 #[test]
@@ -893,7 +892,7 @@ fn a_new_size_at_any_moment_keeps_it_on_the_screen() {
             assert!((pet.x - before.0).abs() < 32.0 + 25.0, "from {} to {} while {:?}", before.0, pet.x, pet.activity);
             let past_the_side = if pet.is_fetching() { 128.0 } else { 0.0 };
             assert!((half - past_the_side..=1000.0 - half + past_the_side).contains(&pet.x), "{:?} at {}", pet.activity, pet.x);
-            assert!((0.0..=700.0).contains(&pet.y));
+            assert!((0.0..=700.0).contains(&pet.y), "y is {} while {:?}, after {before:?}", pet.y, pet.activity);
         }
     }
     for a in [
@@ -972,4 +971,113 @@ fn a_small_bird_can_run_across_the_whole_screen() {
         pet.update(STEP, &World { area, character: &c, pointer, pointer_busy: false, ledges: &Vec::new });
     }
     assert_eq!(pet.activity, Activity::Steal);
+}
+
+/// How high flights go that the pet chose itself, as a part of the height above it, and the part of the time in the air.
+fn heights(area: Area, size: u8, ledges: &[Ledge]) -> (Vec<f32>, f32) {
+    let c = sized(size);
+    let (mut heights, mut airborne) = (Vec::new(), 0);
+    for seed in 1..=2 {
+        let mut pet = Pet::new(&area, &c, Rng::new(seed * 7919));
+        pet.clingy = Clingy::Off;
+        let mut now: Option<(f32, f32)> = None;
+        for _ in 0..432_000 {
+            let chose = pet.activity == Activity::Idle;
+            pet.update(STEP, &World { area, character: &c, pointer: None, pointer_busy: false, ledges: &|| ledges.to_vec() });
+            let flies = pet.activity == Activity::Fly;
+            airborne += flies as u32;
+            if flies && chose && now.is_none() {
+                let flight = pet.flight.as_ref().unwrap();
+                now = Some((flight.from.1.min(flight.to.1), pet.y));
+            } else if let Some((from, highest)) = &mut now {
+                *highest = highest.min(pet.y);
+                if !flies {
+                    heights.push((*from - *highest) / (*from - area.top - HEADROOM * c.scale));
+                    now = None;
+                }
+            }
+        }
+    }
+    (heights, airborne as f32 / (2.0 * 432_000.0))
+}
+
+fn flies_high(right: f32, ground: f32, size: u8, ledges: &[Ledge], high: f32) {
+    let (heights, airborne) = heights(Area { left: 0.0, right, top: 0.0, ground }, size, ledges);
+    let share = heights.iter().filter(|h| **h >= 0.595).count() as f32 / heights.len() as f32;
+    let (low, top) = heights.iter().fold((1.0f32, 0.0f32), |(a, b), h| (a.min(*h), b.max(*h)));
+    println!("{right} x {ground} at {size}%, {} windows: {} flights, {share:.2} high, from {low:.2} to {top:.2}, {:.1}% in the air",
+        ledges.len(), heights.len(), airborne * 100.0);
+    assert!((share - high).abs() < 0.07, "{share} are high");
+    assert!(low >= 0.34 && top <= 1.001, "from {low} to {top}");
+    assert!(airborne < 0.25, "{airborne} of the time in the air");
+}
+
+// One test for each screen, so that they run side by side.
+#[test]
+fn flies_high_on_a_phone() {
+    flies_high(360.0, 700.0, 75, &[], 0.85);
+}
+
+#[test]
+fn flies_high_on_a_wide_screen() {
+    flies_high(1920.0, 1040.0, 100, &[], 0.67);
+}
+
+#[test]
+fn flies_high_between_the_ground_and_a_window() {
+    flies_high(1920.0, 1040.0, 100, &[Ledge { window: 7, origin: 300.0, left: 300.0, right: 1500.0, y: 500.0 }], 0.67);
+}
+
+#[test]
+fn flies_high_as_a_small_bird_on_a_tablet() {
+    flies_high(800.0, 1200.0, 50, &[], 0.85);
+}
+
+#[test]
+fn flies_high_as_a_small_bird_on_a_laptop() {
+    flies_high(1366.0, 728.0, 50, &[], 0.67);
+}
+
+#[test]
+fn flies_high_on_a_very_wide_screen() {
+    flies_high(3440.0, 1400.0, 100, &[], 0.67);
+}
+
+#[test]
+fn a_phone_bird_loses_feathers_but_one_that_is_off_does_not() {
+    let c = green_lovebird();
+    let feathers = |clingy: Clingy, sheds: bool| {
+        let mut pet = Pet::new(&AREA, &c, Rng::new(5));
+        (pet.clingy, pet.sheds) = (clingy, sheds);
+        let mut count = 0;
+        for _ in 0..432_000 {
+            pet.update(STEP, &World { area: AREA, character: &c, pointer: None, pointer_busy: false, ledges: &Vec::new });
+            count += pet.take_events().iter().filter(|e| matches!(e, Event::Feather { .. })).count();
+        }
+        count
+    };
+    assert_eq!(feathers(Clingy::Off, false), 0);
+    let (phone, mild) = (feathers(Clingy::Off, true), feathers(Clingy::Mild, false));
+    println!("{phone} feathers in two hours, {mild} with Mild");
+    assert!(phone > 20 && phone < mild * 2 && mild < phone * 2);
+}
+
+#[test]
+fn an_annoyed_phone_bird_loses_its_feather_high_enough_to_see_it_fall() {
+    let c = sized(75);
+    let phone = Area { left: 0.0, right: 360.0, top: 24.0, ground: 700.0 };
+    for seed in 1..=20 {
+        let mut pet = Pet::new(&phone, &c, Rng::new(seed));
+        (pet.clingy, pet.sheds) = (Clingy::Off, true);
+        pet.begin(Activity::Annoyed, 0.1);
+        let mut feathers = Vec::new();
+        for _ in 0..600 {
+            pet.update(STEP, &World { area: phone, character: &c, pointer: None, pointer_busy: false, ledges: &Vec::new });
+            feathers.extend(pet.take_events().into_iter().filter_map(|e| match e {
+                Event::Feather { y, .. } => Some(phone.ground - y),
+                _ => None,
+            }));
+        }
+        assert!(!feathers.is_empty() && feathers[0] > 90.0, "seed {seed}: {feathers:?}");
+    }
 }

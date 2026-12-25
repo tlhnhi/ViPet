@@ -9,8 +9,18 @@ use std::mem;
 
 // Distances are in pixels at 100% display scaling, and are multiplied by the scale of the bird.
 const FLY_SPEED: f32 = 330.0;
-/// How much of the height above it the pet uses there, at least and at most.
-const SOAR: (f32, f32) = (0.35, 0.95);
+/// The same for a loop on a wide screen, which is a long way.
+const SOAR_SPEED: f32 = 450.0;
+/// How much of the height above it the pet uses in a loop: at least, from where it is high, and at most.
+const SOAR: (f32, f32, f32) = (0.35, 0.6, 0.95);
+/// The chance of a high loop on an upright screen, and on a wide one, where it crosses the user's work.
+const SOARS_HIGH: (f32, f32) = (0.85, 0.67);
+/// How far a loop on a wide screen swings to each side, as a part of its height.
+const WIDE_SWAY: f32 = 0.4;
+/// Seconds. A small bird flies faster on a large screen, instead of being in the air for a quarter of a minute.
+const LONGEST_LOOP: f32 = 6.0;
+/// How far into the flight a bird on a phone loses its feather, so that there is something to see falling.
+const FEATHER_COMES_LOOSE: f32 = 0.2;
 const GRAVITY: f32 = 1800.0;
 pub(super) const MAX_THROW_SPEED: f32 = 2200.0;
 /// A window that shifts further than this startles the pet, in screen pixels.
@@ -115,7 +125,8 @@ impl Pet {
         } else {
             None
         };
-        let soars = world.is_upright() && self.is_standing();
+        // On a wide screen, not when a window that moves startles it.
+        let soars = self.is_standing() && (world.is_upright() || avoid.is_none());
         let (low, high) = world.walkway(perch);
         let mut x = self.rng.range(low, high);
         for _ in 0..4 {
@@ -131,23 +142,35 @@ impl Pet {
         }
     }
 
-    /// Makes the flight that just began a wide loop, high up the screen.
+    /// Makes the flight that just began a wide loop, usually high up the screen.
     pub(super) fn soar(&mut self, world: &World) {
-        let part = self.rng.range(SOAR.0, SOAR.1);
+        let (chance, speed, widest) = if world.is_upright() {
+            (SOARS_HIGH.0, FLY_SPEED, f32::INFINITY)
+        } else {
+            (SOARS_HIGH.1, SOAR_SPEED, WIDE_SWAY)
+        };
+        let high_up = self.rng.unit() < chance;
+        let part = if high_up { self.rng.range(SOAR.1, SOAR.2) } else { self.rng.range(SOAR.0, SOAR.1) };
         let (low, high) = world.walkway(None);
         let Some(flight) = &mut self.flight else {
             return;
         };
         let (from, to) = (flight.from, flight.to);
         let room = from.1.min(to.1) - (world.area.top + HEADROOM * world.scale());
-        flight.arc = flight.arc.max(room * part);
+        let (least, highest) = (flight.arc, from.1.min(to.1) - room * part);
+        for _ in 0..4 {
+            // Between the ground and a window, the top is not in the middle, so this comes closer each time.
+            let top = (0..=32).map(|i| flight.at(i as f32 / 32.0).1).fold(f32::INFINITY, f32::min);
+            flight.arc = (flight.arc + top - highest).max(least);
+        }
         // It swings the furthest after a quarter and three quarters of the way.
         let (first, last) = (from.0 + (to.0 - from.0) * 0.25, from.0 + (to.0 - from.0) * 0.75);
         let (right, left) = ((high - first).min(last - low), (first - low).min(high - last));
-        flight.sway = if right > left { right.max(0.0) } else { -left.max(0.0) };
+        let most = flight.arc * widest;
+        flight.sway = if right > left { right.clamp(0.0, most) } else { -left.clamp(0.0, most) };
         let points: Vec<_> = (0..=32).map(|i| flight.at(i as f32 / 32.0)).collect();
         let length: f32 = points.windows(2).map(|p| (p[1].0 - p[0].0).hypot(p[1].1 - p[0].1)).sum();
-        self.duration = self.duration.max(length / (FLY_SPEED * world.scale()));
+        self.duration = self.duration.max((length / (speed * world.scale())).min(LONGEST_LOOP));
     }
 
     pub(super) fn take_off(&mut self, to: (f32, f32), goal: Goal, world: &World) {
@@ -176,7 +199,12 @@ impl Pet {
                 self.faces_left = x < self.x;
             }
         }
-        (self.x, self.y) = (x, y);
+        // Rounding must not put it below where it lands.
+        (self.x, self.y) = (x, y.min(from.1.max(to.1)));
+        if self.feather_is_loose && p >= FEATHER_COMES_LOOSE {
+            self.feather_is_loose = false;
+            self.lose_feather(world.scale());
+        }
         // Do not leave through the top, unless the pet was dropped up there.
         let ceiling = (world.area.top + HEADROOM * world.scale()).min(from.1);
         self.y = self.y.max(ceiling);

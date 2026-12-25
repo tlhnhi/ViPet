@@ -15,6 +15,9 @@ final class Choices {
     /** Smaller than on Windows: about as large as an app icon. */
     private static final int SIZE = 75;
 
+    /** In percent. Louder than on Windows, because the speakers of phones are small. */
+    private static final int VOLUME = 70;
+
     private final SharedPreferences saved;
 
     Choices(Context context) {
@@ -35,6 +38,14 @@ final class Choices {
 
     void setSize(int percent) {
         saved.edit().putInt("size", percent).apply();
+    }
+
+    int volume() {
+        return Math.max(0, Math.min(100, saved.getInt("volume", VOLUME)));
+    }
+
+    void setVolume(int percent) {
+        saved.edit().putInt("volume", percent).apply();
     }
 
     int dockHeight() {

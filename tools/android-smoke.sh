@@ -19,6 +19,19 @@ bird() {
     adb shell dumpsys window windows | tr -d '\r' | awk '/Window #.*ViPet bird/ {on=1} on && match($0, /[ m][Ff]rame=\[-?[0-9]+,-?[0-9]+\]\[-?[0-9]+,-?[0-9]+\]/) {print substr($0, RSTART, RLENGTH); exit}' \
         | sed 's/.*=\[//; s/\]\[/ /; s/,/ /g; s/\]//'
 }
+# The opacity of the feather's window, and its left, top, right and bottom.
+feather() {
+    adb shell dumpsys window windows | tr -d '\r' | awk '/Window #/ {on=/ViPet feather/} on' > "$out/feather.txt"
+    local alpha; alpha=$(grep -o 'alpha=[0-9.]*' "$out/feather.txt" | head -1 | cut -d= -f2) || true
+    echo "${alpha:-1} $(grep -oE '[ m][Ff]rame=\[-?[0-9]+,-?[0-9]+\]\[-?[0-9]+,-?[0-9]+\]' "$out/feather.txt" | head -1 | sed 's/.*=\[//; s/\]\[/ /; s/,/ /g; s/\]//')"
+}
+visible() { awk -v a="$1" 'BEGIN {exit !(a > 0)}'; }
+# Three quick taps on the bird.
+annoy() {
+    local l t r b x y; read -r l t r b <<< "$(still)"; x=$(((l + r) / 2)) y=$(((t + 2 * b) / 3))
+    adb shell "input tap $x $y; input tap $x $y; input tap $x $y"
+}
+sounds() { adb logcat -d -s ViPet | tr -d '\r' | grep -o 'Sound: .*' || true; }
 # The size of the screen the way it is held now, as in 1080x1920.
 screen() { adb shell dumpsys window displays | tr -d '\r' | grep -o 'cur=[0-9]*x[0-9]*' | head -1 | cut -d= -f2; }
 # pidof cannot be trusted before Android 8.
@@ -36,7 +49,7 @@ still() {
 # The lowest that the feet get in some seconds: the ground, because it flies for a few seconds at most.
 ground() {
     local lowest=0 b
-    for _ in $(seq 8); do read -r _ _ _ b <<< "$(bird)"; [ "$b" -le "$lowest" ] || lowest=$b; sleep 0.7; done
+    for _ in $(seq 12); do read -r _ _ _ b <<< "$(bird)"; [ "$b" -le "$lowest" ] || lowest=$b; sleep 0.7; done
     echo "$lowest"
 }
 
@@ -73,6 +86,35 @@ else
 fi
 sleep 6
 echo "after the drag: $(bird)"
+# Three quick taps make it lose a feather, with sounds. It flies away when it feels like it, so try more than once.
+alpha=0
+for _ in $(seq 8); do
+    annoy
+    for _ in $(seq 12); do read -r alpha l t r b <<< "$(feather)"; ! visible "$alpha" || break 2; sleep 0.4; done
+done
+visible "$alpha" || fail 'it lost no feather'
+shot 6-feather; echo "feather at $l $t $r $b, opacity $alpha"
+# When it lies still, a tap on it must reach the app behind it. Android 12 and later say so if not.
+for _ in $(seq 15); do
+    before="$t"; read -r alpha l t r b <<< "$(feather)"
+    [ "$t" != "$before" ] || break
+    sleep 0.3
+done
+visible "$alpha" && [ "$b" -ge $((floor - 60)) ] || echo "NOTE: the feather was gone before it lay still ($alpha, $b)"
+if [ "$sdk" -ge 31 ]; then
+    awk -v a="$alpha" 'BEGIN {exit !(a <= 0.8)}' || fail "the feather is too opaque: $alpha"
+    adb shell input tap $(((l + r) / 2)) $(((t + b) / 2)); sleep 1
+    ! adb logcat -d | grep 'Untrusted touch' || fail 'the feather blocks touches'
+fi
+sounds | sort | uniq -c
+sounds | awk '/played/ && $3 >= $5 * 0.9 {ok=1} END {exit !ok}' || fail 'Android did not play a whole sound'
+# With the media volume at 0, it is silent and knows why.
+if [ "$sdk" -ge 28 ]; then
+    adb shell cmd media_session volume --stream 3 --set 0 > /dev/null
+    adb logcat -c; sleep 2; annoy; sleep 1; annoy; sleep 1; sounds | sort | uniq -c
+    sounds | grep -q 'skipped, the media volume' || fail 'it does not notice that the media volume is 0'
+    adb shell cmd media_session volume --stream 3 --set 8 > /dev/null
+fi
 # The home screen does not turn, but the page of the app does.
 adb shell am start -W -n $app/.MainActivity
 adb shell settings put system accelerometer_rotation 0
@@ -161,5 +203,17 @@ adb shell am force-stop $app
 adb shell am start -W -n $app/.MainActivity
 sleep 4; again=$(wide); echo "after a restart: $again"
 [ "$again" -eq "$small" ] || fail 'the size was not kept'
+# Quit leaves nothing on the screen.
+quit=''
+for _ in $(seq 5); do
+    adb shell uiautomator dump /sdcard/page.xml > /dev/null 2>&1 || true
+    quit=$(adb shell cat /sdcard/page.xml | tr '>' '\n' | grep -i 'text="Quit"' | grep -o 'bounds="[^"]*"' | head -1 | grep -oE '[0-9]+' | tr '\n' ' ') || true
+    [ -z "$quit" ] || break
+    sleep 1
+done
+[ -n "$quit" ] || fail 'the page has no Quit'
+read -r l t r b <<< "$quit"
+adb shell input tap $(((l + r) / 2)) $(((t + b) / 2)); sleep 3; shot 14-quit
+! adb shell dumpsys window windows | grep -E 'Window #.*ViPet (bird|feather|feeler)' || fail 'Quit left a window behind'
 if adb logcat -d | grep -E "FATAL EXCEPTION|Fatal signal.*vipet"; then fail 'it crashed'; fi
 echo PASSED

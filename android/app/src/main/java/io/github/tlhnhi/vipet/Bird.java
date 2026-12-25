@@ -30,13 +30,30 @@ final class Bird {
     static final int NEW_PICTURE = 3;
     static final int SOUND_RATE = 4;
     static final int SOUND_CHANNELS = 5;
-    static final int STEP_SIZE = 6;
+    static final int FEATHER_X = 6;
+    static final int FEATHER_Y = 7;
+    /** 0 without a feather. */
+    static final int FEATHER_OPACITY = 8;
+    static final int STEP_SIZE = 9;
 
     static native void step(long bird, float seconds, float[] out);
 
     static native void draw(long bird, ByteBuffer rgba);
 
+    /** `size` receives the width and the height of what `drawFeather` writes, or 0 for a bird without feathers. */
+    static native void featherSize(long bird, int[] size);
+
+    static native void drawFeather(long bird, ByteBuffer rgba);
+
+    static native void dropFeather(long bird);
+
     static native byte[] sound(long bird);
+
+    /** In percent. */
+    static native void setVolume(long bird, int percent);
+
+    /** Makes a sound with the next step. */
+    static native void chirp(long bird);
 
     static native void touch(long bird, int action, float x, float y);
 
