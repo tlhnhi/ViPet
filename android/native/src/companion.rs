@@ -142,7 +142,7 @@ impl Companion {
         };
         if turned {
             self.pet.screen_turned(&world);
-        } else if (new.ground - old.ground).abs() > 4.0 * scale {
+        } else if new.ground != old.ground {
             self.pet.ground_moved(&world);
         }
     }
@@ -677,6 +677,42 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn moves_the_height_slider(size: i32) {
+        let [left, top, right, bottom] = PHONE;
+        let mut bird = Companion::new(3.0, size, 5, PHONE).unwrap();
+        for round in 0..20 {
+            // The wait differs, so that it is standing, flying or falling when the ground moves.
+            run(&mut bird, round as f32 * 0.7);
+            let mut last = bird.step(STEP).y;
+            // One step of the slider is 4 points, and the finger may stop at each.
+            for step in (0..=60).chain((0..60).rev()) {
+                let ground = bottom - step as f32 * 12.0;
+                bird.set_area([left, top, right, ground]);
+                for _ in 0..if step == 60 || step == 0 { 600 } else { 2 } {
+                    let y = bird.step(STEP).y;
+                    assert!((y - last).abs() < 75.0, "round {round}, step {step}: from {last} to {y}");
+                    last = y;
+                }
+                assert!(step != 60 && step != 0 || bird.pet.y * bird.zoom <= ground + 0.1, "below the ground");
+            }
+        }
+    }
+
+    #[test]
+    fn a_small_bird_follows_the_height_slider_without_a_jump() {
+        moves_the_height_slider(50);
+    }
+
+    #[test]
+    fn a_medium_bird_follows_the_height_slider_without_a_jump() {
+        moves_the_height_slider(75);
+    }
+
+    #[test]
+    fn a_big_bird_follows_the_height_slider_without_a_jump() {
+        moves_the_height_slider(100);
     }
 
     #[test]

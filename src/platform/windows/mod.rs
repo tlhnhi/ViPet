@@ -6,6 +6,7 @@ mod menu;
 mod paint;
 mod props;
 mod settings_window;
+mod spoken;
 mod sound;
 
 use crate::behavior::{Event, Pet, Rng, World};

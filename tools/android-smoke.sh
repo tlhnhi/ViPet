@@ -103,7 +103,8 @@ adb shell am start -W -n $app/.MainActivity
 sleep 4; shot 1-permission-page; page
 [ -z "$(bird)" ] || fail 'the bird shows without permission'
 grep -q 'text="Open the permission page"' <<< "$page_text" || fail 'the first start does not explain the permission'
-! adb shell dumpsys package $app | grep -q PACKAGE_USAGE_STATS || fail 'it still asks for Usage access'
+package=$(adb shell dumpsys package $app)
+! grep -q PACKAGE_USAGE_STATS <<< "$package" || fail 'it still asks for Usage access'
 # The page notices the permission by itself, and only then asks about notifications.
 adb shell appops set $app SYSTEM_ALERT_WINDOW allow
 sleep 5; shot 1-allowed; read_page

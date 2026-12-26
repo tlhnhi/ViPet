@@ -3,7 +3,7 @@
 
 use super::canvas::Canvas;
 use super::desktop::{cursor, read_layout};
-use super::{SETTINGS_CHANGED, SETTINGS_DONE, last_error, notify, paint, wide};
+use super::{SETTINGS_CHANGED, SETTINGS_DONE, last_error, notify, paint, spoken, wide};
 use crate::character::{Character, Image, Result};
 use crate::settings::{Clingy, LARGEST, SIZE_STEP, SMALLEST, Settings, fit_size, size_label};
 use std::cell::{Cell, RefCell};
@@ -29,6 +29,7 @@ const WIDTH: i32 = 420;
 const HEIGHT: i32 = 570;
 /// Height of the first row, which is left out when there is only one character.
 const CHARACTER_ROW: i32 = 40;
+const LOW_CHARACTER_ROW: i32 = 38;
 /// The blue part at the top, with the bird standing on its lower edge.
 const HEADER: i32 = 128;
 
@@ -48,33 +49,31 @@ const CLINGY_LAST: i32 = CLINGY + 2;
 const TITLE: i32 = 210;
 const HINT: i32 = 204;
 
-/// Id, left, top, width and height of each control at 100% scaling.
-const PLACES: [(i32, i32, i32, i32, i32); 19] = [
-    (TITLE, 24, 32, 220, 36),
-    (HINT, 24, 70, 220, 40),
-    (201, 24, 152, 90, 20),
-    (CHARACTER, 120, 148, 276, 240), // The height includes the open list.
-    (205, 24, 193, 90, 20),
-    (SIZE, 114, 188, 222, 30),
-    (SIZE_TEXT, 336, 193, 60, 20),
-    (202, 24, 252, 90, 20),
-    (CLINGY, 124, 248, 88, 28),
-    (CLINGY + 1, 214, 248, 88, 28),
-    (CLINGY_LAST, 304, 248, 88, 28),
-    (CLINGY_TEXT, 120, 288, 276, 54),
-    (203, 24, 355, 90, 20),
-    (VOLUME, 114, 350, 222, 30),
-    (VOLUME_TEXT, 336, 355, 60, 20),
-    (MUTE, 20, 402, 380, 34),
-    (FULLSCREEN, 20, 436, 380, 34),
-    (STARTUP, 20, 470, 380, 34),
-    (IDCANCEL, 292, 516, 104, 34),
+/// Id, left, top, width and height of each control at 100% scaling, and its top in the low layout.
+const PLACES: [(i32, i32, i32, i32, i32, i32); 19] = [
+    (TITLE, 24, 32, 220, 36, 0),
+    (HINT, 24, 70, 220, 40, 301),
+    (201, 24, 152, 90, 20, 16),
+    (CHARACTER, 120, 148, 276, 240, 12), // The height includes the open list.
+    (205, 24, 193, 90, 20, 55),
+    (SIZE, 114, 188, 222, 30, 50),
+    (SIZE_TEXT, 336, 193, 60, 20, 55),
+    (202, 24, 252, 90, 20, 96),
+    (CLINGY, 124, 248, 88, 28, 92),
+    (CLINGY + 1, 214, 248, 88, 28, 92),
+    (CLINGY_LAST, 304, 248, 88, 28, 92),
+    (CLINGY_TEXT, 120, 288, 276, 54, 130),
+    (203, 24, 355, 90, 20, 177),
+    (VOLUME, 114, 350, 222, 30, 172),
+    (VOLUME_TEXT, 336, 355, 60, 20, 177),
+    (MUTE, 20, 402, 380, 34, 211),
+    (FULLSCREEN, 20, 436, 380, 34, 239),
+    (STARTUP, 20, 470, 380, 34, 267),
+    (IDCANCEL, 292, 516, 104, 34, 303),
 ];
-/// On a low screen, or with large display scaling, only the hint stays in the header, and the switches are closer together.
-const LOW_HEADER: i32 = 36;
-const SWITCH: i32 = 34;
+/// For a low screen, or large display scaling: no header, and the hint is beside the button.
+const LOW_HEIGHT: i32 = 349;
 const LOW_SWITCH: i32 = 28;
-const LOW_HEIGHT_LESS: i32 = HEADER - LOW_HEADER + 3 * (SWITCH - LOW_SWITCH) + 10;
 
 /// Which of the rows there are, and how much room they get.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -84,39 +83,39 @@ struct Rows {
 }
 
 impl Rows {
+    /// How much higher everything below the first row goes when that row is left out.
+    fn less(self) -> i32 {
+        if self.character { 0 } else if self.low { LOW_CHARACTER_ROW } else { CHARACTER_ROW }
+    }
+
     fn height(self) -> i32 {
-        HEIGHT - if self.character { 0 } else { CHARACTER_ROW } - if self.low { LOW_HEIGHT_LESS } else { 0 }
+        if self.low { LOW_HEIGHT - self.less() } else { HEIGHT - self.less() }
     }
 
     fn header(self) -> i32 {
-        if self.low { LOW_HEADER } else { HEADER }
-    }
-
-    /// Where something below the header goes that is at `y` in `PLACES`.
-    fn top(self, y: i32) -> i32 {
-        let first_switch = 402;
-        let switches_above = ((y - first_switch + SWITCH - 1) / SWITCH).clamp(0, 3);
-        y - if self.character { 0 } else { CHARACTER_ROW }
-            - if self.low { HEADER - LOW_HEADER + switches_above * (SWITCH - LOW_SWITCH) } else { 0 }
+        if self.low { 0 } else { HEADER }
     }
 
     /// Left, top, width and height of a control at 100% scaling.
     fn place(self, id: i32) -> (i32, i32, i32, i32) {
-        let (_, x, y, w, h) = *PLACES.iter().find(|p| p.0 == id).expect("every control has a place");
+        let (_, x, y, w, h, low) = *PLACES.iter().find(|p| p.0 == id).expect("every control has a place");
+        let top = if self.low { low } else { y } - self.less();
         match id {
             TITLE if self.low => (x, 0, 0, 0),
-            HINT if self.low => (x, 8, WIDTH - 2 * x, 20),
-            TITLE | HINT => (x, y, w, h),
-            MUTE | FULLSCREEN | STARTUP if self.low => (x, self.top(y), w, LOW_SWITCH),
-            _ => (x, self.top(y), w, h),
+            TITLE | HINT if !self.low => (x, y, w, h),
+            HINT => (x, top, 256, 38),
+            CLINGY_TEXT if self.low => (24, top, 372, 38),
+            MUTE | FULLSCREEN | STARTUP if self.low => (x, top, w, LOW_SWITCH),
+            _ => (x, top, w, h),
         }
     }
 }
 
-/// Left, top, right and bottom of what is painted between them.
-const CLINGY_GROOVE: (i32, i32, i32, i32) = (120, 244, 396, 280);
-const SIZE_MARKS: (i32, i32, i32, i32) = (120, 218, 330, 236);
-const LINE: (i32, i32, i32, i32) = (24, 392, 396, 393);
+/// Left, top, width and height of what is painted between them, and its top in the low layout.
+const CLINGY_GROOVE: (i32, i32, i32, i32, i32) = (120, 244, 276, 36, 88);
+const LINE: (i32, i32, i32, i32, i32) = (24, 392, 372, 1, 206);
+/// The low layout has no room for these.
+const SIZE_MARKS: (i32, i32, i32, i32, i32) = (120, 218, 210, 18, 0);
 
 /// Colors named by what they are for. As Windows wants them: 0x00BBGGRR.
 #[derive(Clone, Copy)]
@@ -225,10 +224,10 @@ impl Look {
         v * self.dpi as i32 / 96
     }
 
-    fn area(&self, (left, top, right, bottom): (i32, i32, i32, i32)) -> RECT {
+    fn area(&self, (x, y, w, h, low): (i32, i32, i32, i32, i32)) -> RECT {
         let px = |v| self.px(v);
-        let from = self.rows.top(top);
-        RECT { left: px(left), top: px(from), right: px(right), bottom: px(from + bottom - top).max(px(from) + 1) }
+        let top = if self.rows.low { low } else { y } - self.rows.less();
+        RECT { left: px(x), top: px(top), right: px(x + w), bottom: px(top + h).max(px(top) + 1) }
     }
 
     fn font_of(&self, id: i32) -> HFONT {
@@ -417,7 +416,11 @@ impl SettingsWindow {
         self.describe(settings);
         // Windows repaints only the old and the new place of the knob, not what is filled between them.
         for id in [SIZE, VOLUME] {
-            unsafe { InvalidateRect(GetDlgItem(self.hwnd, id), ptr::null(), 0) };
+            let control = unsafe { GetDlgItem(self.hwnd, id) };
+            // Without a control (the window just closed), this would repaint every window on the screen.
+            if !control.is_null() {
+                unsafe { InvalidateRect(control, ptr::null(), 0) };
+            }
         }
     }
 
@@ -427,6 +430,7 @@ impl SettingsWindow {
             SetDlgItemTextW(self.hwnd, CLINGY_TEXT, wide(settings.clingy.description()).as_ptr());
             SetDlgItemTextW(self.hwnd, SIZE_TEXT, wide(size_label(settings.size)).as_ptr());
             SetDlgItemTextW(self.hwnd, VOLUME_TEXT, wide(&format!("{}%", settings.volume)).as_ptr());
+            spoken::set_value(GetDlgItem(self.hwnd, SIZE), size_label(settings.size));
         }
     }
 
@@ -508,32 +512,32 @@ fn paint_window(hwnd: HWND, dc: HDC, look: &Look) -> Result<()> {
     unsafe { GetClientRect(hwnd, &mut all) };
     let header = RECT { bottom: look.px(look.rows.header()), ..all };
     unsafe { FillRect(dc, &RECT { top: header.bottom, ..all }, look.panel) };
-    let mut canvas = Canvas::new(header.right, header.bottom)?;
-    paint::fill(&mut canvas, header, 0.0, c.sky);
-    PORTRAIT.with_borrow(|portrait| {
-        if let Some(Portrait { image, feet, display_scale }) = portrait
-            && !look.rows.low
-        {
-            let zoom = look.dpi as f32 / 96.0 / display_scale;
-            let left = header.right - look.px(88) - (image.width as f32 * zoom) as i32 / 2;
-            let top = header.bottom - (*feet as f32 * zoom).round() as i32;
-            paint::picture(&mut canvas, image, zoom, (left, top), look.px(244));
+    if !look.rows.low {
+        let mut canvas = Canvas::new(header.right, header.bottom)?;
+        paint::fill(&mut canvas, header, 0.0, c.sky);
+        PORTRAIT.with_borrow(|portrait| {
+            if let Some(Portrait { image, feet, display_scale }) = portrait {
+                let zoom = look.dpi as f32 / 96.0 / display_scale;
+                let left = header.right - look.px(88) - (image.width as f32 * zoom) as i32 / 2;
+                let top = header.bottom - (*feet as f32 * zoom).round() as i32;
+                paint::picture(&mut canvas, image, zoom, (left, top), look.px(244));
+            }
+        });
+        copy(&canvas, &header);
+
+        let place = look.area(SIZE_MARKS);
+        let mut canvas = Canvas::new(place.right - place.left, place.bottom - place.top)?;
+        paint::fill(&mut canvas, whole(&place), 0.0, c.panel);
+        for (percent, side) in [(SMALLEST, DT_LEFT), ((SMALLEST + LARGEST) / 2, DT_CENTER), (LARGEST, DT_RIGHT)] {
+            paint::text(&canvas, size_label(percent), whole(&place), look.small, c.soft_ink, side);
         }
-    });
-    copy(&canvas, &header);
+        copy(&canvas, &place);
+    }
 
     let place = look.area(CLINGY_GROOVE);
     let mut canvas = Canvas::new(place.right - place.left, place.bottom - place.top)?;
     paint::fill(&mut canvas, whole(&place), 0.0, c.panel);
     paint::fill(&mut canvas, whole(&place), look.px(8) as f32, c.groove);
-    copy(&canvas, &place);
-
-    let place = look.area(SIZE_MARKS);
-    let mut canvas = Canvas::new(place.right - place.left, place.bottom - place.top)?;
-    paint::fill(&mut canvas, whole(&place), 0.0, c.panel);
-    for (percent, side) in [(SMALLEST, DT_LEFT), ((SMALLEST + LARGEST) / 2, DT_CENTER), (LARGEST, DT_RIGHT)] {
-        paint::text(&canvas, size_label(percent), whole(&place), look.small, c.soft_ink, side);
-    }
     copy(&canvas, &place);
 
     let line = look.area(LINE);
@@ -668,8 +672,8 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                 let id = GetDlgCtrlID(lparam as HWND);
                 let dc = wparam as HDC;
                 SetBkMode(dc, TRANSPARENT as i32);
-                SetTextColor(dc, if id == CLINGY_TEXT { look.colors.soft_ink } else { look.colors.ink });
-                (if id == TITLE || id == HINT { look.sky } else { look.panel }) as LRESULT
+                SetTextColor(dc, if id == CLINGY_TEXT || id == HINT && look.rows.low { look.colors.soft_ink } else { look.colors.ink });
+                (if (id == TITLE || id == HINT) && !look.rows.low { look.sky } else { look.panel }) as LRESULT
             }
             WM_ERASEBKGND => 1, // All of it is painted below.
             WM_PAINT => {
@@ -703,6 +707,10 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                 let (width, height) = outer_size(dpi, rows);
                 SetWindowPos(hwnd, ptr::null_mut(), r.left, r.top, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
                 arrange(hwnd, dpi, rows);
+                0
+            }
+            WM_DESTROY => {
+                spoken::clear(GetDlgItem(hwnd, SIZE));
                 0
             }
             WM_NCDESTROY => {
@@ -741,11 +749,13 @@ mod tests {
                 }
             }
         }
-        // 1920 x 1080 at 200%, with a taskbar of 48 points.
-        for character in [false, true] {
-            let room = 1080 - 96;
-            let rows = fitting_rows(192, character, room);
-            assert!(rows.low && outer_size(192, rows).1 <= room, "{:?}", outer_size(192, rows));
+        // With a taskbar of 48 points: 1920 x 1080 at 200%, and 1366 x 768 at 125%, 150% and 175%.
+        for (height, dpi) in [(1080, 192), (768, 120), (768, 144), (768, 168)] {
+            for character in [false, true] {
+                let room = height - dpi as i32 / 2;
+                let rows = fitting_rows(dpi, character, room);
+                assert!(outer_size(dpi, rows).1 <= room, "{:?} in {room} at {dpi}", outer_size(dpi, rows));
+            }
         }
         assert!(!fitting_rows(96, true, 1040).low);
     }

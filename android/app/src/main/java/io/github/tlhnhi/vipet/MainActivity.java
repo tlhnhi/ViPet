@@ -6,8 +6,8 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.content.res.Configuration;
 import android.graphics.Insets;
+import android.graphics.Point;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
@@ -166,7 +166,8 @@ public final class MainActivity extends Activity {
         part.setPadding(style.px(24), style.px(24), style.px(24), style.px(32));
         permissionHelp = style.text(part, "", 16, Style.INK);
         permissionHelp.setText(bold("To walk on your screen, it needs one permission: <b>display over other apps</b>. "
-                + "Find ViPet in the list that opens, turn it on, then come back."));
+                + (Build.VERSION.SDK_INT >= 30 ? "Find ViPet in the list that opens, turn it on, then come back."
+                        : "Turn it on in the page that opens, then come back.")));
         style.text(part, "ViPet cannot use the internet, and does not see which apps you open or what you type.",
                 16, Style.SOFT_INK);
         Button give = style.button(Style.ACCENT, Style.CARD, view -> openPermission());
@@ -229,7 +230,10 @@ public final class MainActivity extends Activity {
         groundPicture = new GroundPicture(this, style);
         groundPicture.show(choices.ground(), choices.size());
         line.addView(groundPicture, new LinearLayout.LayoutParams(-2, -2));
-        boolean sideways = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        // Of the whole screen, as for the bird: in a split screen, this window may be wide on an upright phone.
+        Point screen = new Point();
+        getWindowManager().getDefaultDisplay().getRealSize(screen);
+        boolean sideways = screen.x > screen.y;
         line.addView(style.text(null, sideways
                 ? "This is for when you hold the phone upright. Now that it is sideways, the bird walks at the bottom."
                 : "Move the slider until the bird stands where you like, such as on top of your home screen icons. "

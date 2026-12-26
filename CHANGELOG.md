@@ -3,7 +3,7 @@
 ## Not released yet
 
 - The settings have a new look on Windows and Android, with your bird at the top
-- Android: ViPet no longer asks for "Usage access", so it cannot see which app is open. Instead, a slider sets how high the bird walks, in every app. After this update the bird starts at the bottom of the screen, also if you had let it walk on the Dock
+- Android: ViPet no longer asks for "Usage access", and no longer looks at which app is open. Instead, a slider sets how high the bird walks, in every app. After this update the bird starts at the bottom of the screen, also if you had let it walk on the Dock
 - Android: the first start explains the one permission that the bird needs. The question about notifications comes after that
 - The size of the bird is now called Small, Medium or Big instead of a percentage. Your bird keeps its size
 - Windows: **Clingy** shows its three levels beside each other. On a low screen or with large display scaling, the settings take less room
