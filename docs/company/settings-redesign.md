@@ -37,3 +37,23 @@ Out of scope: dark mode, new settings, new art, a release.
 
 - The platform's own fonts are used, so that no font has to be built in.
 - Only GitHub can build the Android app, so checking it needs a temporary branch there.
+
+## Design
+
+**Size in words.** `size_label` in `core/src/settings.rs`, and the same limits in `Choices.java`. Only the words change; the saved number stays.
+
+**Android.**
+
+- `HomeWatcher`, the permission and the `<queries>` for the home screen go. `Choices.ground` is new, with its own key, so an old Dock height is not used. `ScreenArea` raises the bottom by it when the phone is upright, by at most half of the height, and still takes the keyboard if that is higher.
+- `PetService` keeps its look around every second: it needs that for the screen going off, and for the keyboard before Android 11.
+- The page stays in code, without a library. `Style` has the colours and the shapes of cards, buttons and sliders. They are standard `Button` and `SeekBar` views, so that TalkBack and keyboards work. `GroundPicture` draws the small phone.
+- Without the overlay permission, the page shows only the first start. The question about notifications comes when the page is opened with that permission. If the answer is yes, the service shows its notification again.
+- The build copies the sleeping picture too (or the idle one, if a character has none), and the height of the feet from `character.toml`.
+
+**Windows.**
+
+- The controls stay real Windows controls. The sliders, switches, choices and the Close button are only painted differently, through `NM_CUSTOMDRAW`. Clingy becomes three radio buttons, named "Clingy: Mild" and so on for screen readers.
+- `paint.rs` draws smooth rounded shapes into a `Canvas`; GDI cannot smooth edges, and GDI+ would be one more library to start.
+- The header shows the first idle picture of the bird that is on the desktop, in its real size, so it follows Size and Character and needs no second set of pictures. A picture that is too high is cut off at the top.
+- In high contrast, all colours come from the system.
+- The window follows display scaling as before, and paints without flicker because each control is copied to the screen in one piece.
