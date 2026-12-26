@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released yet
+## 2.2.0 (2026-12-26)
 
 - The settings have a new look on Windows and Android, with your bird at the top
 - Android: ViPet no longer asks for "Usage access", and no longer looks at which app is open. Instead, a slider sets how high the bird walks, in every app. After this update the bird starts at the bottom of the screen, also if you had let it walk on the Dock
