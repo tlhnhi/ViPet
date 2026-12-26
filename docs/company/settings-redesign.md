@@ -1,6 +1,6 @@
 # A friendlier settings screen, and one permission less
 
-Status: **brief approved by the customer on 2026-12-26**, with a temporary branch on GitHub for the Android checks. Built and verified; the last run passed on all five emulators. Delivered on 2026-12-26, waiting for the customer. Not pushed. Branch: `settings-redesign`.
+Status: **brief approved by the customer on 2026-12-26**, with a temporary branch on GitHub for the Android checks. Built and verified; the last run passed on all five emulators. Delivered on 2026-12-26; the customer asked for a pull request. Not merged or released. Branch: `settings-redesign`.
 
 Mockups: https://claude.ai/artifact/6D37EruRZEohYV9ituMHMr (private to the customer). The customer approved the look on 2026-12-26, with one change: the size in words, not in percent.
 
