@@ -6,6 +6,9 @@ def character = providers.gradleProperty('character').getOrElse('masked-lovebird
 def vipetVersion = (file('../../Cargo.toml').text =~ /(?m)^version = "(.+)"/)[0][1]
 // Android compares versions by a number: 2.1.3 is 20103.
 def numbers = vipetVersion.tokenize('-')[0].tokenize('.')*.toInteger()
+def characterFolder = file("../../characters/$character")
+// How far down the feet are in the pictures, in their pixels.
+def baseline = (new File(characterFolder, 'character.toml').text =~ /(?m)^baseline\s*=\s*([\d.]+)/)[0][1]
 def keystore = System.getenv('VIPET_KEYSTORE')
 
 android {
@@ -19,6 +22,7 @@ android {
         versionCode numbers[0] * 10000 + numbers[1] * 100 + numbers[2]
         versionName vipetVersion
         buildConfigField 'String', 'CHARACTER', "\"$character\""
+        buildConfigField 'float', 'BASELINE', "${baseline}f"
     }
     buildFeatures { buildConfig true }
     compileOptions {
@@ -45,13 +49,15 @@ android {
             signingConfig keystore ? signingConfigs.release : signingConfigs.debug
         }
     }
-    // The first idle frame of the character is the picture in the app icon.
+    // The first idle frame of the character is the picture in the app icon. The page shows it too.
     sourceSets.main.res.srcDir layout.buildDirectory.dir('character-res')
 }
 
 def copyPicture = tasks.register('copyPicture', Copy) {
-    from "../../characters/$character/idle/00.png"
+    // A character may have no pictures of its sleep.
+    def asleep = new File(characterFolder, 'sleep/00.png')
+    from(new File(characterFolder, 'idle/00.png')) { rename { 'bird.png' } }
+    from(asleep.exists() ? asleep : new File(characterFolder, 'idle/00.png')) { rename { 'bird_asleep.png' } }
     into layout.buildDirectory.dir('character-res/drawable-nodpi')
-    rename { 'bird.png' }
 }
 tasks.named('preBuild') { dependsOn copyPicture }

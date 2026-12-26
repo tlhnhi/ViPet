@@ -5,8 +5,9 @@ import android.content.SharedPreferences;
 
 /** What the user chose. Android keeps it until ViPet is uninstalled. */
 final class Choices {
-    /** How high the Dock is, in points. Android does not tell, so the user can change it. */
-    private static final int DOCK_HEIGHT = 64;
+    /** How far above the bottom of the screen the bird walks at most, in points, and the steps of the slider. */
+    static final int HIGHEST_GROUND = 240;
+    static final int GROUND_STEP = 4;
 
     /** Of the bird, in percent. The same limits and steps as in core/src/settings.rs. */
     static final int SMALLEST = 50;
@@ -40,6 +41,11 @@ final class Choices {
         saved.edit().putInt("size", percent).apply();
     }
 
+    /** The size in words. The same as `size_label` in core/src/settings.rs. */
+    static String sizeLabel(int percent) {
+        return percent < 65 ? "Small" : percent < 90 ? "Medium" : "Big";
+    }
+
     int volume() {
         return Math.max(0, Math.min(100, saved.getInt("volume", VOLUME)));
     }
@@ -48,11 +54,12 @@ final class Choices {
         saved.edit().putInt("volume", percent).apply();
     }
 
-    int dockHeight() {
-        return saved.getInt("dock", DOCK_HEIGHT);
+    /** In points above the bottom of the screen. (Before 2.2, "dock" was a height for the home screen only.) */
+    int ground() {
+        return Math.max(0, Math.min(HIGHEST_GROUND, saved.getInt("ground", 0)));
     }
 
-    void setDockHeight(int points) {
-        saved.edit().putInt("dock", points).apply();
+    void setGround(int points) {
+        saved.edit().putInt("ground", points).apply();
     }
 }

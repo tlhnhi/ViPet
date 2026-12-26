@@ -27,7 +27,7 @@ Tải một chú chim về điện thoại rồi mở tệp vừa tải. Cần A
 2. Mở **ViPet** và cấp quyền **hiển thị trên các ứng dụng khác**. Sau đó quay lại ViPet.
 3. Chạm vào chim, vuốt ve nó, hoặc giữ ngón tay trên chim để nhấc nó lên.
 
-Chim có thể đi trên bàn phím. Nếu bạn cấp "Quyền truy cập dữ liệu sử dụng" (Usage access) trong ứng dụng, chim còn đi được trên thanh Dock ở màn hình chính. ViPet chỉ dùng quyền này để biết màn hình chính có đang mở hay không, và không lưu hay gửi bất cứ thứ gì.
+Chim có thể đi trên bàn phím. Muốn chim đi cao hơn, chẳng hạn ngay trên các biểu tượng của màn hình chính, hãy kéo thanh trượt **Where it walks** trong ViPet. Ứng dụng không cần quyền nào khác để làm việc này.
 
 Bản Android chưa có: chim xanh lá, giấy ghi chú, tự chạy khi bật điện thoại, và tự ẩn khi xem video toàn màn hình. Một số ứng dụng, chẳng hạn như Danh bạ trên các bản Android mới, sẽ ẩn mọi thứ nổi bên trên chúng, kể cả chú chim.
 
@@ -62,7 +62,7 @@ Download one bird on your phone and open the file. It needs Android 5 or later.
 2. Open **ViPet** and give it permission to **display over other apps**. Then go back to ViPet.
 3. Tap the bird, rub it, or hold your finger on it to pick it up.
 
-The bird walks on top of the keyboard, and, if you allow "Usage access" in the app, on the Dock of the home screen. ViPet uses that only to know whether the home screen is open, and keeps and sends nothing.
+The bird walks on top of the keyboard. To let it walk higher, for example on top of the icons of your home screen, move the slider under **Where it walks** in ViPet. That needs no other permission.
 
 Not on Android yet: the green bird, notes, starting with the phone, and hiding during fullscreen videos. Some apps, such as Contacts on newer versions of Android, hide everything that floats over them, and the bird with it.
 

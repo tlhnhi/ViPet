@@ -14,19 +14,15 @@ import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.WindowMetrics;
 
-/** Knows which part of the screen the bird lives in: above the bars, the keyboard, and the Dock of the home screen. */
+/** Knows which part of the screen the bird lives in: above the bars, the keyboard, and the height that the user chose. */
 final class ScreenArea {
     private final Context context;
     private final WindowManager windows;
     private final Display display;
     private final Choices choices;
     private final KeyboardHeight keyboard;
-    private final HomeWatcher homeWatcher;
     /** Invisible, as high as the screen and one pixel wide: it learns where the bars and the keyboard are. */
     private View feeler;
-    private boolean home;
-    /** The user is choosing the height of the Dock, so the bird shows it. */
-    private boolean showsDock;
 
     ScreenArea(Context context, WindowManager windows, Display display, Choices choices) {
         this.context = context;
@@ -34,7 +30,6 @@ final class ScreenArea {
         this.display = display;
         this.choices = choices;
         keyboard = new KeyboardHeight(context);
-        homeWatcher = new HomeWatcher(context);
     }
 
     /** Calls `changed` when the bars or the keyboard may have moved. `context` and `type` are for windows. */
@@ -75,14 +70,6 @@ final class ScreenArea {
             windows.removeViewImmediate(feeler);
             feeler = null;
         }
-    }
-
-    void lookForHome() {
-        home = homeWatcher.isHome();
-    }
-
-    void showDock(boolean shows) {
-        showsDock = shows;
     }
 
     /** The bottom is the ground that the bird walks on. `bird` is its view, or null before there is one. */
@@ -127,13 +114,16 @@ final class ScreenArea {
         return withGround(area, area.bottom - keyboard.now());
     }
 
-    /** Raises the bottom of the area to the top of the keyboard or the Dock, whichever is higher. */
+    /**
+     * Raises the bottom of the area to the top of the keyboard or the height that the user chose, whichever is
+     * higher. That height is only for a phone held upright: sideways there is little room above it.
+     */
     private Rect withGround(Rect area, int keyboardTop) {
         int ground = Math.min(area.bottom, keyboardTop);
-        boolean upright = area.height() > area.width();
-        if ((home || showsDock) && upright) {
+        if (area.height() > area.width()) {
             float density = context.getResources().getDisplayMetrics().density;
-            ground = Math.min(ground, area.bottom - Math.round(choices.dockHeight() * density));
+            int raised = Math.min(Math.round(choices.ground() * density), area.height() / 2);
+            ground = Math.min(ground, area.bottom - raised);
         }
         area.bottom = ground;
         return area;
