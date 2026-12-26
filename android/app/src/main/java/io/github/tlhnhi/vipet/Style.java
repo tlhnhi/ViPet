@@ -105,9 +105,7 @@ final class Style {
         button.setAllCaps(false);
         button.setTextSize(16);
         button.setTextColor(ink);
-        // The mask keeps the highlight inside the round corners, also on old versions of Android.
-        button.setBackground(new RippleDrawable(
-                ColorStateList.valueOf(PRESSED), round(back, TOUCH / 2f), round(Color.WHITE, TOUCH / 2f)));
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(PRESSED), round(back, TOUCH / 2f), null));
         button.setStateListAnimator(null); // No shadow.
         button.setMinimumHeight(px(TOUCH));
         button.setMinHeight(px(TOUCH));
@@ -162,8 +160,10 @@ final class Style {
 
     private Drawable round(int color, float radius) {
         GradientDrawable shape = new GradientDrawable();
-        shape.setColor(color);
+        // In this order: Android 7 looks for round corners only when it gets the color. Without them, the highlight
+        // of a button would be a rectangle.
         shape.setCornerRadius(px(radius));
+        shape.setColor(color);
         return shape;
     }
 }
