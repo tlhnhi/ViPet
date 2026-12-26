@@ -417,7 +417,11 @@ impl SettingsWindow {
         self.describe(settings);
         // Windows repaints only the old and the new place of the knob, not what is filled between them.
         for id in [SIZE, VOLUME] {
-            unsafe { InvalidateRect(GetDlgItem(self.hwnd, id), ptr::null(), 0) };
+            let control = unsafe { GetDlgItem(self.hwnd, id) };
+            // Without a control (the window just closed), this would repaint every window on the screen.
+            if !control.is_null() {
+                unsafe { InvalidateRect(control, ptr::null(), 0) };
+            }
         }
     }
 
