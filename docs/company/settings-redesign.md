@@ -1,6 +1,6 @@
 # A friendlier settings screen, and one permission less
 
-Status: **brief approved by the customer on 2026-12-26**, with a temporary branch on GitHub for the Android checks. In design. Branch: `settings-redesign`.
+Status: **brief approved by the customer on 2026-12-26**, with a temporary branch on GitHub for the Android checks. Built; in verification, round 2. Branch: `settings-redesign`.
 
 Mockups: https://claude.ai/artifact/6D37EruRZEohYV9ituMHMr (private to the customer). The customer approved the look on 2026-12-26, with one change: the size in words, not in percent.
 
@@ -57,3 +57,19 @@ Out of scope: dark mode, new settings, new art, a release.
 - The header shows the first idle picture of the bird that is on the desktop, in its real size, so it follows Size and Character and needs no second set of pictures. A picture that is too high is cut off at the top.
 - In high contrast, all colours come from the system.
 - The window follows display scaling as before, and paints without flicker because each control is copied to the screen in one piece.
+- On a low screen, or with large scaling, a low layout leaves out the header and puts the hint beside Close. It fits 1366 x 768 at 175%, where the old window also fitted.
+- `spoken.rs` gives screen readers the size in words. By themselves they read a slider as a number.
+
+## Verification
+
+**Round 1** (2026-12-26): five emulators (API 24, 28, 30, 34, 35) passed. The security review found nothing serious. An independent QA found, and these are fixed:
+
+- At the largest size, moving the height slider slowly while the bird flew made it jump up to 240 points. Every change of the ground now counts, and a test moves the slider step by step.
+- The Windows settings did not fit 1366 x 768 at 150% with a Character list, or at 175%.
+- Windows screen readers read the size as a number.
+- In a split screen, the page could say that the phone is sideways when it is not.
+- Before Android 11 there is no list of apps on the permission page, but the first start said so.
+
+From the screenshots: on Android 7, a pressed button had square corners and the line in the small phone was not dashed.
+
+**Not tested**: a real phone, TalkBack, real high contrast colours (only simulated), a real display at 100%, 125%, 175% or 200% (only forced), answering Yes to the question about notifications, and an update from 2.1.1 on Android. On Android before 11, TalkBack also reads a percentage for a slider.

@@ -105,7 +105,9 @@ final class Style {
         button.setAllCaps(false);
         button.setTextSize(16);
         button.setTextColor(ink);
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf(PRESSED), round(back, TOUCH / 2f), null));
+        // The mask keeps the highlight inside the round corners, also on old versions of Android.
+        button.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(PRESSED), round(back, TOUCH / 2f), round(Color.WHITE, TOUCH / 2f)));
         button.setStateListAnimator(null); // No shadow.
         button.setMinimumHeight(px(TOUCH));
         button.setMinHeight(px(TOUCH));

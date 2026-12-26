@@ -6,6 +6,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.DashPathEffect;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.drawable.BitmapDrawable;
 import android.view.View;
@@ -22,6 +23,7 @@ final class GroundPicture extends View {
     private final Style style;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final RectF place = new RectF();
+    private final Path path = new Path();
     private final Bitmap bird;
     private int ground;
     private int size;
@@ -63,7 +65,18 @@ final class GroundPicture extends View {
         paint.setColor(Style.ACCENT);
         paint.setStrokeWidth(2 * point);
         paint.setPathEffect(new DashPathEffect(new float[] {5 * point, 4 * point}, 0));
-        canvas.drawLine(4 * point, feet, getWidth() - 4 * point, feet, paint);
+        canvas.save();
+        // At the bottom, the line must not leave the round corners of the phone.
+        place.set(2 * point, 2 * point, getWidth() - 2 * point, getHeight() - 2 * point);
+        path.rewind();
+        path.addRoundRect(place, 16 * point, 16 * point, Path.Direction.CW);
+        canvas.clipPath(path);
+        // Before Android 9, `drawLine` ignores the dashes.
+        path.rewind();
+        path.moveTo(4 * point, feet);
+        path.lineTo(getWidth() - 4 * point, feet);
+        canvas.drawPath(path, paint);
+        canvas.restore();
         paint.setPathEffect(null);
         float side = 58 * point * size / 75;
         float left = (getWidth() - side) / 2;
