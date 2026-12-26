@@ -3,8 +3,10 @@
 mod canvas;
 mod desktop;
 mod menu;
+mod paint;
 mod props;
 mod settings_window;
+mod spoken;
 mod sound;
 
 use crate::behavior::{Event, Pet, Rng, World};
@@ -336,7 +338,7 @@ impl App {
                 None => {
                     let list = character::list(&self.characters);
                     let startup = desktop::starts_with_windows();
-                    self.settings_window = Some(SettingsWindow::open(list, &self.settings, startup)?);
+                    self.settings_window = Some(SettingsWindow::open(list, &self.settings, startup, &self.character)?);
                 }
             }
         }
@@ -433,6 +435,7 @@ impl App {
         let character = Character::load(&source, self.layout.scale, self.settings.size)?;
         self.canvas = Canvas::new(character.width, character.height)?;
         self.character = character;
+        settings_window::show_bird(&self.character);
         self.drawn = None;
         self.shown = None;
         Ok(())

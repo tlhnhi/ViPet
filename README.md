@@ -27,13 +27,13 @@ For phones with Android 5 or later, with the masked or the euwing lovebird.
 
 1. On your phone, open the [latest release](../../releases/latest) and download one bird: `ViPet-masked-lovebird.apk` or `ViPet-euwing-lovebird.apk`. Installing the other one later replaces it.
 2. Open the file. Android asks whether your browser may install apps; allow it. If Play Protect warns about an unknown app, choose to install anyway.
-3. Open **ViPet** and give it permission to display over other apps.
+3. Open **ViPet**, tap **Open the permission page**, and let ViPet display over other apps. That is the only permission the bird needs. On Android 13 or later, ViPet then asks whether it may show notifications; they are for its controls and are optional.
 
-Tap the bird, rub it, or hold your finger on it to pick it up. Now and then it loses a feather, which falls and fades away. It walks along the bottom of the screen, and on top of the keyboard when that is open. To let it walk on the Dock of the home screen, tap **Let it walk on the Dock** in ViPet and allow "Usage access". That is optional: ViPet uses it only to know whether the home screen is open. Pause, mute and quit are in the notification and in the app. If the bird is too large or too small for you, move **Size of the bird** in the app, from 50% to 100%; it starts at 75%.
+Tap the bird, rub it, or hold your finger on it to pick it up. Now and then it loses a feather, which falls and fades away. It walks along the bottom of the screen, and on top of the keyboard when that is open. To let it walk higher, for example on top of the icons of your home screen, move the slider under **Where it walks** in ViPet. It then keeps that height in every app while you hold the phone upright. Pause, mute and quit are in the notification and in the app. If the bird is too large or too small for you, move the slider under **Size**, from Small to Big; it starts at Medium.
 
 **My bird is gone after I locked the phone.** When the screen has been off for a minute, the bird goes to its nest to rest and ViPet ends. Tap the notification "Your bird went home", or open ViPet, to bring it back.
 
-**I hear nothing on my phone.** The bird is silent on purpose while your phone is on silent or vibrate, and during a call. Open ViPet: under **Volume of the bird** it says whether you can hear the bird now, and if not, why. Its sounds follow the media volume of your phone.
+**I hear nothing on my phone.** The bird is silent on purpose while your phone is on silent or vibrate, and during a call. Open ViPet: under **Volume** it says whether you can hear the bird now, and if not, why. Its sounds follow the media volume of your phone.
 
 Some apps, such as Contacts on newer versions of Android, hide everything that floats over them, and the bird with it. [docs/ANDROID-TESTING.md](docs/ANDROID-TESTING.md) has test cases for anyone who wants to help. The rest of this page is about Windows.
 
@@ -69,7 +69,7 @@ The settings open when you start ViPet. While it is running, right-click the bir
 
 **To get your pointer back,** shake the mouse, keep pulling, or click. A click while the bird has your pointer only touches the bird, never what is behind it.
 
-**Size** makes the bird smaller, down to half its full size. Its notes keep their size, so that you can read them. A smaller bird also takes smaller steps, so it gets around more slowly.
+**Size** goes from Small, half its full size, to Big, which it is at first. Its notes keep their size, so that you can read them. A smaller bird also takes smaller steps, so it gets around more slowly.
 
 You can also set the volume, mute the sound, let ViPet stay visible during fullscreen games and videos (it hides by default), and start ViPet with Windows (off by default; the settings stay closed then).
 

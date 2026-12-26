@@ -4,7 +4,7 @@
 
 Một chú vẹt lovebird nhỏ sống trên màn hình Windows hoặc điện thoại Android của bạn. Miễn phí, mã nguồn mở, không cần tài khoản, không dùng Internet.
 
-**Có gì mới:** sửa lỗi chim bị treo trên Android sau khi khóa điện thoại. Giờ đây, khi màn hình tắt được một phút, chim sẽ về tổ nghỉ ngơi và ViPet tự thoát. Hãy chạm vào thông báo "Your bird went home", hoặc mở ViPet, để gọi chim trở lại. Bản Windows không có gì thay đổi so với 2.1.0. Xem [tất cả thay đổi](https://github.com/tlhnhi/ViPet/blob/main/CHANGELOG.md) (tiếng Anh).
+**Có gì mới:** phần cài đặt có giao diện mới trên cả Windows và Android, với chú chim của bạn ở trên cùng. Kích thước chim giờ được ghi là Small, Medium hoặc Big (nhỏ, vừa, lớn) thay cho phần trăm. Trên Android, ViPet không còn xin quyền "Usage access" (quyền xem bạn đang dùng ứng dụng nào). Thay vào đó, bạn kéo một thanh trượt để chọn độ cao chim đi, áp dụng cho mọi ứng dụng. Sau khi cập nhật, chim sẽ bắt đầu ở cạnh dưới màn hình, kể cả khi trước đây bạn đã cho chim đi trên thanh Dock. Xem [tất cả thay đổi](https://github.com/tlhnhi/ViPet/blob/main/CHANGELOG.md) (tiếng Anh).
 
 ## Windows
 
@@ -27,7 +27,7 @@ Tải một chú chim về điện thoại rồi mở tệp vừa tải. Cần A
 2. Mở **ViPet** và cấp quyền **hiển thị trên các ứng dụng khác**. Sau đó quay lại ViPet.
 3. Chạm vào chim, vuốt ve nó, hoặc giữ ngón tay trên chim để nhấc nó lên.
 
-Chim có thể đi trên bàn phím. Nếu bạn cấp "Quyền truy cập dữ liệu sử dụng" (Usage access) trong ứng dụng, chim còn đi được trên thanh Dock ở màn hình chính. ViPet chỉ dùng quyền này để biết màn hình chính có đang mở hay không, và không lưu hay gửi bất cứ thứ gì.
+Chim có thể đi trên bàn phím. Muốn chim đi cao hơn, chẳng hạn ngay trên các biểu tượng của màn hình chính, hãy kéo thanh trượt **Where it walks** trong ViPet. Ứng dụng không cần quyền nào khác để làm việc này.
 
 Bản Android chưa có: chim xanh lá, giấy ghi chú, tự chạy khi bật điện thoại, và tự ẩn khi xem video toàn màn hình. Một số ứng dụng, chẳng hạn như Danh bạ trên các bản Android mới, sẽ ẩn mọi thứ nổi bên trên chúng, kể cả chú chim.
 
@@ -39,7 +39,7 @@ Mỗi lần chỉ có một chú chim hoạt động, trên cả Windows và And
 
 A small lovebird that lives on your Windows desktop or Android phone. Free, open source, no account, no internet use.
 
-**New in this version:** on Android, the bird no longer hangs after the phone was locked. When the screen has been off for a minute, it now goes to its nest to rest and ViPet ends. Tap the notification "Your bird went home", or open ViPet, to bring it back. Nothing changes on Windows since 2.1.0. See [all changes](https://github.com/tlhnhi/ViPet/blob/main/CHANGELOG.md).
+**New in this version:** the settings have a new look on Windows and Android, with your bird at the top. The size of the bird is now called Small, Medium or Big instead of a percentage. On Android, ViPet no longer asks for "Usage access", the permission to see which apps you use. Instead, a slider sets how high the bird walks, in every app. After the update the bird starts at the bottom of the screen, also if you had let it walk on the Dock. See [all changes](https://github.com/tlhnhi/ViPet/blob/main/CHANGELOG.md).
 
 ## Windows
 
@@ -62,7 +62,7 @@ Download one bird on your phone and open the file. It needs Android 5 or later.
 2. Open **ViPet** and give it permission to **display over other apps**. Then go back to ViPet.
 3. Tap the bird, rub it, or hold your finger on it to pick it up.
 
-The bird walks on top of the keyboard, and, if you allow "Usage access" in the app, on the Dock of the home screen. ViPet uses that only to know whether the home screen is open, and keeps and sends nothing.
+The bird walks on top of the keyboard. To let it walk higher, for example on top of the icons of your home screen, move the slider under **Where it walks** in ViPet. That needs no other permission.
 
 Not on Android yet: the green bird, notes, starting with the phone, and hiding during fullscreen videos. Some apps, such as Contacts on newer versions of Android, hide everything that floats over them, and the bird with it.
 
