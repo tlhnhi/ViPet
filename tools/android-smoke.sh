@@ -57,15 +57,17 @@ find() {
         adb shell input swipe 60 1300 60 900 400; sleep 1
     done
 }
-# Waits until the bird is not over this place, and taps it.
+# Waits until the bird is not over this place, and taps it. The bird may be asleep there, for up to a minute.
 tap_beside_bird() {
     local l t r b
-    for _ in $(seq 30); do
+    for _ in $(seq 120); do
         read -r l t r b <<< "$(bird)"
-        [ "$1" -ge $((l - 40)) ] && [ "$1" -le $((r + 40)) ] && [ "$2" -ge $((t - 40)) ] && [ "$2" -le $((b + 40)) ] || break
+        if [ "$1" -lt $((l - 40)) ] || [ "$1" -gt $((r + 40)) ] || [ "$2" -lt $((t - 40)) ] || [ "$2" -gt $((b + 40)) ]; then
+            adb shell input tap "$1" "$2"; return
+        fi
         sleep 1
     done
-    adb shell input tap "$1" "$2"
+    fail 'the bird did not leave the place to tap'
 }
 # Taps the slider for the height, this many percent from its left end.
 set_ground() {
