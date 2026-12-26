@@ -2,7 +2,7 @@
 name: Android
 on:
   push:
-    branches: [main]
+    branches: [main, try-settings]
   pull_request:
   workflow_call:
 permissions:
@@ -53,6 +53,7 @@ jobs:
           - { api: 28, character: euwing-lovebird }
           - { api: 30, character: euwing-lovebird }
           - { api: 34, character: masked-lovebird }
+          - { api: 35, character: masked-lovebird }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v6

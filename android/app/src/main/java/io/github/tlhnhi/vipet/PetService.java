@@ -33,8 +33,8 @@ public final class PetService extends Service {
     static final String MUTE = "mute";
     static final String QUIT = "quit";
 
-    /** Milliseconds between looks for the home screen, and for the keyboard on older versions. */
-    private static final int LOOK_FOR_HOME = 1000;
+    /** Milliseconds between looks whether the screen went off, and for the keyboard on older versions. */
+    private static final int LOOK_AROUND = 1000;
 
     /**
      * Milliseconds between looks whether the screen is on again. They do not wake the phone: this time only
@@ -53,7 +53,7 @@ public final class PetService extends Service {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable nextStep = this::step;
-    private final Runnable nextLook = this::lookForHome;
+    private final Runnable nextLook = this::lookAround;
     private final Runnable nextLight = this::lookForLight;
     private final Runnable missedMessage = () -> Report.log(this, "woke up without a message from Android");
     private final Runnable newSize = this::resize;
@@ -233,7 +233,7 @@ public final class PetService extends Service {
             return false;
         }
         view.post(this::updateArea); // Older versions tell the exact area only once there is a window.
-        lookForHome();
+        lookAround();
         return true;
     }
 
@@ -282,7 +282,7 @@ public final class PetService extends Service {
         }
     }
 
-    private void lookForHome() {
+    private void lookAround() {
         handler.removeCallbacks(nextLook);
         if (view == null || asleep) {
             return;
@@ -291,14 +291,13 @@ public final class PetService extends Service {
             fallAsleep();
             return;
         }
-        screen.lookForHome();
         areaMayHaveChanged();
-        handler.postDelayed(nextLook, LOOK_FOR_HOME);
+        handler.postDelayed(nextLook, LOOK_AROUND);
     }
 
-    void showDock(boolean shows) {
+    /** The user chose another height to walk at. */
+    void groundChanged() {
         if (screen != null) {
-            screen.showDock(shows);
             areaMayHaveChanged();
         }
     }
@@ -369,7 +368,7 @@ public final class PetService extends Service {
             view.invalidate(); // Android may have thrown the picture away meanwhile.
         }
         updateArea();
-        lookForHome();
+        lookAround();
     }
 
     /** Some phones freeze apps while they are locked, and the message that the screen is on can get lost. */

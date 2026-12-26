@@ -44,6 +44,37 @@ page() {
         echo 'closing a warning about another app'; adb shell input keyevent 4; sleep 1; read_page
     fi
 }
+# Scrolls from the top of the page until all of something with this text can be seen, and says where it is.
+find() {
+    local at l t r b
+    adb shell "input swipe 60 700 60 1500 150; input swipe 60 700 60 1500 150; input swipe 60 700 60 1500 150"; sleep 1
+    for _ in $(seq 8); do
+        page; at=$(grep "$1" <<< "$page_text" | grep -o 'bounds="[^"]*"' | head -1 | grep -oE '[0-9]+' | tr '\n' ' ') || true
+        if [ -n "$at" ]; then
+            read -r l t r b <<< "$at"
+            [ $((b - t)) -lt 100 ] || { echo "$at"; return; }
+        fi
+        adb shell input swipe 60 1300 60 900 400; sleep 1
+    done
+}
+# Waits until the bird is not over this place, and taps it.
+tap_beside_bird() {
+    local l t r b
+    for _ in $(seq 30); do
+        read -r l t r b <<< "$(bird)"
+        [ "$1" -ge $((l - 40)) ] && [ "$1" -le $((r + 40)) ] && [ "$2" -ge $((t - 40)) ] && [ "$2" -le $((b + 40)) ] || break
+        sleep 1
+    done
+    adb shell input tap "$1" "$2"
+}
+# Taps the slider for the height, this many percent from its left end.
+set_ground() {
+    local at l t r b
+    adb shell am start -W -n $app/.MainActivity > /dev/null; sleep 2
+    at=$(find 'content-desc="Height that the bird walks at'); [ -n "$at" ] || fail 'the page has no slider for the height'
+    read -r l t r b <<< "$at"
+    tap_beside_bird $((l + 36 + (r - l - 72) * $1 / 100)) $(((t + b) / 2)); sleep 2
+}
 # The size of the screen the way it is held now, as in 1080x1920.
 screen() { adb shell dumpsys window displays | tr -d '\r' | grep -o 'cur=[0-9]*x[0-9]*' | head -1 | cut -d= -f2; }
 # pidof cannot be trusted before Android 8.
@@ -69,10 +100,22 @@ sdk=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
 adb install -r "$apk"
 adb logcat -c
 adb shell am start -W -n $app/.MainActivity
-sleep 4; shot 1-permission-page
+sleep 4; shot 1-permission-page; page
 [ -z "$(bird)" ] || fail 'the bird shows without permission'
+grep -q 'text="Open the permission page"' <<< "$page_text" || fail 'the first start does not explain the permission'
+! adb shell dumpsys package $app | grep -q PACKAGE_USAGE_STATS || fail 'it still asks for Usage access'
+# The page notices the permission by itself, and only then asks about notifications.
 adb shell appops set $app SYSTEM_ALERT_WINDOW allow
-[ "$sdk" -lt 33 ] || adb shell pm grant $app android.permission.POST_NOTIFICATIONS
+sleep 5; shot 1-allowed; read_page
+[ -n "$(bird)" ] || fail 'no bird right after the permission'
+if [ "$sdk" -ge 33 ]; then
+    grep -q 'permission_deny_button' <<< "$page_text" || fail 'it does not ask about notifications'
+    # A no is an answer: it must not ask again right away.
+    read -r l t r b <<< "$(grep 'permission_deny_button' <<< "$page_text" | grep -o 'bounds="[^"]*"' | head -1 | grep -oE '[0-9]+' | tr '\n' ' ')"
+    adb shell input tap $(((l + r) / 2)) $(((t + b) / 2)); sleep 3; read_page; shot 1-denied
+    ! grep -q 'permission_deny_button' <<< "$page_text" || fail 'it asks about notifications again after a no'
+    adb shell pm grant $app android.permission.POST_NOTIFICATIONS
+fi
 adb shell am force-stop $app
 adb shell am start -W -n $app/.MainActivity
 sleep 4; shot 2-control-page
@@ -151,14 +194,22 @@ sleep 3
 adb shell input keyevent HOME
 sleep 2
 
-# With Usage access, it walks on the Dock of the home screen, and only there.
-adb shell appops set $app GET_USAGE_STATS allow
-sleep 3; dock=$(ground); shot 9-dock
-echo "ground: $floor, on the Dock: $dock"
-[ "$dock" -lt $((floor - 80)) ] || fail 'it does not walk on the Dock'
+# With the slider in the middle, it walks higher: on the home screen, in an app and after a restart, but not sideways.
+set_ground 50; shot 9-raised-page; inside=$(ground)
+adb shell input keyevent HOME; sleep 2; raised=$(ground); shot 9-raised-home
+echo "ground: $floor, raised: $raised, on its page: $inside"
+[ "$raised" -lt $((floor - 200)) ] && [ "$raised" -gt $((floor - 450)) ] || fail 'the slider does not raise the ground'
+[ $((inside - raised)) -le 20 ] && [ $((raised - inside)) -le 20 ] || fail 'the height is not the same in an app'
+adb shell am force-stop $app
 adb shell am start -W -n $app/.MainActivity
-sleep 3; inside=$(ground); shot 10-in-an-app
-[ "$inside" -gt $((floor - 20)) ] || fail 'it walks on a Dock that is not there'
+sleep 4; again=$(ground); echo "after a restart: $again"
+[ $((again - raised)) -le 20 ] && [ $((raised - again)) -le 20 ] || fail 'the height was not kept'
+pid=$(process)
+adb shell settings put system user_rotation 1
+sleep 5; shot 10-raised-turned; size=$(screen); b=$(ground); echo "raised and turned: ground at $b on $size"
+[ "${size%x*}" -gt "${size#*x}" ] && [ "$b" -gt $((${size#*x} - 200)) ] || fail 'the height also counts sideways'
+adb shell settings put system user_rotation 0
+sleep 3
 adb shell settings put secure show_ime_with_hard_keyboard 1
 shown() { adb shell dumpsys input_method | grep -q 'mInputShown=true'; }
 # The address of the small test browser. Contacts is the second choice: from about Android 12 it hides
@@ -174,13 +225,15 @@ fi
 if shown; then
     keyboard=$(ground); shot 12-keyboard
     echo "on the keyboard: $keyboard"
-    [ "$keyboard" -lt $((floor - 300)) ] || fail 'the keyboard hides the bird'
+    [ "$keyboard" -lt $((raised - 100)) ] || fail 'the keyboard hides the bird'
     adb shell input keyevent BACK
     sleep 4; after=$(ground); echo "after the keyboard: $after"
-    [ "$after" -gt $((floor - 20)) ] || fail 'it does not come down after the keyboard'
+    [ $((after - raised)) -le 20 ] && [ $((raised - after)) -le 20 ] || fail 'it does not come down after the keyboard'
 else
     shot 12-no-keyboard; fail 'the test could not open a keyboard'
 fi
+set_ground 0; low=$(ground); shot 12-lowered; echo "at the bottom again: $low"
+[ "$low" -gt $((floor - 20)) ] || fail 'the slider does not bring it down again'
 adb shell input keyevent HOME
 sleep 2
 
@@ -241,25 +294,15 @@ fi
 # A tap at the left end of the slider makes the bird smaller, and it stays so after a restart.
 wide() { local l r; read -r l _ r _ <<< "$(bird)"; echo $((r - l)); }
 adb shell am start -W -n $app/.MainActivity
-sleep 3; before=$(wide); slider=''
-for _ in $(seq 5); do
-    page; slider=$(grep 'Size of the bird"' <<< "$page_text" | grep -o 'bounds="[^"]*"' | head -1 | grep -oE '[0-9]+' | tr '\n' ' ') || true
-    [ -z "$slider" ] || break
-    adb shell input swipe 500 1300 500 700 300; sleep 2 # It may be further down the page.
-done
+sleep 3; before=$(wide); slider=$(find 'content-desc="Size of the bird')
 [ -n "$slider" ] || fail 'the page has no slider for the size'
 read -r l t r b <<< "$slider"
-x=$((l + 45)) y=$(((t + b) / 2))
 for _ in $(seq 6); do
-    for _ in $(seq 30); do # The bird itself may be over the slider.
-        read -r l t r b <<< "$(bird)"
-        [ $x -ge $((l - 40)) ] && [ $x -le $((r + 40)) ] && [ $y -ge $((t - 40)) ] && [ $y -le $((b + 40)) ] || break
-        sleep 1
-    done
-    adb shell input tap $x $y
+    tap_beside_bird $((l + 45)) $(((t + b) / 2))
     sleep 3; small=$(wide)
     [ "$small" -ge "$before" ] || break
 done
+page; grep -q 'text="Small"' <<< "$page_text" || fail 'the page does not name the size'
 shot 13-small
 echo "width: $before, after the slider: $small"
 [ "$small" -lt $((before * 3 / 4)) ] || fail 'the bird did not get smaller'
@@ -268,15 +311,10 @@ adb shell am start -W -n $app/.MainActivity
 sleep 4; again=$(wide); echo "after a restart: $again"
 [ "$again" -eq "$small" ] || fail 'the size was not kept'
 # Quit leaves nothing on the screen.
-quit=''
-for _ in $(seq 5); do
-    page; quit=$(grep -i 'text="Quit"' <<< "$page_text" | grep -o 'bounds="[^"]*"' | head -1 | grep -oE '[0-9]+' | tr '\n' ' ') || true
-    [ -z "$quit" ] || break
-    sleep 1
-done
+quit=$(find 'text="Quit"')
 [ -n "$quit" ] || fail 'the page has no Quit'
 read -r l t r b <<< "$quit"
-adb shell input tap $(((l + r) / 2)) $(((t + b) / 2)); sleep 3; shot 14-quit
+tap_beside_bird $(((l + r) / 2)) $(((t + b) / 2)); sleep 3; shot 14-quit
 ! adb shell dumpsys window windows | grep -E 'Window #.*ViPet (bird|feather|feeler)' || fail 'Quit left a window behind'
 if adb logcat -d | grep -E "FATAL EXCEPTION|Fatal signal.*vipet"; then fail 'it crashed'; fi
 echo PASSED

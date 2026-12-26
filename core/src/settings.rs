@@ -49,6 +49,15 @@ pub fn fit_size(percent: i64) -> u8 {
     ((percent.clamp(low, high) + step / 2) / step * step) as u8
 }
 
+/// The size in words, for the user. The app for Android has the same in `Choices.java`.
+pub fn size_label(percent: u8) -> &'static str {
+    match percent {
+        ..65 => "Small",
+        65..90 => "Medium",
+        _ => "Big",
+    }
+}
+
 /// Something that is not a whole number gives the default, and must not cost the user the other settings.
 fn read_size<'de, D: Deserializer<'de>>(from: D) -> Result<u8, D::Error> {
     Ok(toml::Value::deserialize(from)?.as_integer().map_or(LARGEST, fit_size))
@@ -105,6 +114,14 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sizes_have_names() {
+        let sizes: Vec<_> = (SMALLEST..=LARGEST).step_by(SIZE_STEP as usize).map(size_label).collect();
+        let expected = [["Small"; 3].as_slice(), &["Medium"; 5], &["Big"; 3]].concat();
+        assert_eq!(sizes, expected);
+        assert_eq!(size_label(Settings::default().size), "Big");
+    }
 
     #[test]
     fn settings_survive_a_round_trip_and_damaged_files() {

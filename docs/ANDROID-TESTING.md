@@ -18,8 +18,8 @@ For each case, write **Pass**, **Fail** or **Skip**. For a fail, add what you sa
 |---|---|---|
 | A1 ★ | Download `ViPet-masked-lovebird.apk` with the phone's browser and open it. Allow the browser to install apps if asked | Install. A Play Protect warning about an unknown app is normal: choose to install anyway. If there is no way to continue, that is a fail; write down the exact message |
 | A2 | Look at the app list | Show **ViPet** with a blue bird with a black head as its icon |
-| A3 ★ | Open ViPet. On Android 6 or later, tap **Give permission**, allow ViPet to display over other apps, and go back | Show the bird within a few seconds, and "Your bird is on the screen" |
-| A4 | On Android 13 or later: choose **Don't allow** when it asks about notifications | Still show the bird. The buttons in the app still work. Allow notifications again in the phone's settings before part C |
+| A3 ★ | Open ViPet. On Android 6 or later, tap **Open the permission page**, allow ViPet to display over other apps, and go back | Show the bird within a few seconds, and "Your bird is out". It asks for no other permission before that |
+| A4 | On Android 13 or later: choose **Don't allow** when it asks about notifications | Still show the bird. The buttons in the app still work. It does not ask again while the page stays open. Allow notifications again in the phone's settings before part C |
 
 ## B. The bird
 
@@ -36,10 +36,10 @@ For each case, write **Pass**, **Fail** or **Skip**. For a fail, add what you sa
 | B9 | Hold your finger on it while it walks or flies | Come to your finger and be picked up |
 | B10 | Hold the phone upright and watch until it has flown three times (a few minutes) | Fly in wide loops, most of them high up the screen, turn around smoothly, and land at the bottom. Write down whether it flies too often, too rarely, or just right |
 | B11 | Turn the phone sideways and back (auto-rotate on, in an app that turns) | Stand at the bottom each time, and never get lost |
-| B12 ★ | In ViPet, tap **Let it walk on the Dock**, allow "Usage access" for ViPet, and go to the home screen | Walk just above the icons at the bottom within a few seconds. If it stands too high or too low, change the height in ViPet and write down whether that fixed it |
-| B13 | Open another app, then go back to the home screen | Walk at the bottom of the screen in the app, and on the Dock again at home |
-| B14 ★ | In ViPet, move **Size of the bird** all the way to the left, then to the right, then to where you like it | Change its size within a second each time, with its feet still on the ground, and without a blurred or cut-off bird |
-| B15 | At 50%, repeat B3, B5, B6 and B8. Then quit ViPet and open it again | Work the same, and still have the size you chose |
+| B12 ★ | In ViPet, move the slider under **Where it walks**, then go to the home screen. Repeat until the bird stands on top of the icons at the bottom | Move with the slider, and stay at that height on the home screen. Write down whether you could get it where you wanted |
+| B13 | With that height, open another app, open and close the keyboard, and turn the phone sideways and back. Then move the slider to **Bottom** | Keep its height in the app, walk on the keyboard while that is open, and walk at the bottom while the phone is sideways. At the end, walk at the bottom again |
+| B14 ★ | In ViPet, move the slider under **Size** all the way to the left, then to the right, then to where you like it | Change its size within a second each time, with its feet still on the ground, and without a blurred or cut-off bird |
+| B15 | At the left end (Small), repeat B3, B5, B6 and B8. Then quit ViPet and open it again | Work the same, and still have the size you chose |
 
 ## C. Controls and sound
 
@@ -50,7 +50,7 @@ For each case, write **Pass**, **Fail** or **Skip**. For a fail, add what you sa
 | C3 | Choose **Mute** and tap the bird. Then choose **Unmute** and tap it again | Be silent, then make sounds again |
 | C4 ★ | Put the phone on silent or vibrate, tap the bird, and open ViPet | Be silent, and ViPet says why. After you turn the ringer on again, it says that you can hear the bird |
 | C5 | Turn the media volume down and tap the bird | Be quieter |
-| C5a ★ | In ViPet, move **Volume of the bird** and let go. Try 100% and 20% | Chirp each time, clearly louder at 100%. Write down whether 70% (the start) is loud enough |
+| C5a ★ | In ViPet, move the slider under **Volume** and let go. Try 100% and 20% | Chirp each time, clearly louder at 100%. Write down whether 70% (the start) is loud enough |
 | C6 | Mute it, quit, and open ViPet again | Still be muted |
 | C7 ★ | Choose **Quit** | Disappear at once, together with the notification |
 | C8 | Open ViPet again from the home screen | Come back without asking for the permission again |
