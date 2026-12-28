@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Windows: the bird can tell you when Claude Code is done. Turn on **Tell me when Claude is done** in the settings, and it drags in a blue panel when a session has finished, or an amber one when a session needs you
+
 ## 2.2.0 (2026-12-26)
 
 - The settings have a new look on Windows and Android, with your bird at the top

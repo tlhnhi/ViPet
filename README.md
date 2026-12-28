@@ -71,7 +71,25 @@ The settings open when you start ViPet. While it is running, right-click the bir
 
 **Size** goes from Small, half its full size, to Big, which it is at first. Its notes keep their size, so that you can read them. A smaller bird also takes smaller steps, so it gets around more slowly.
 
+**Tell me when Claude is done** is for people who use Claude Code in a terminal; see [below](#when-claude-is-done).
+
 You can also set the volume, mute the sound, let ViPet stay visible during fullscreen games and videos (it hides by default), and start ViPet with Windows (off by default; the settings stay closed then).
+
+## When Claude is done
+
+If you use [Claude Code](https://claude.com/claude-code) in a terminal, the bird can watch its sessions and tell you when you are needed. Turn on **Tell me when Claude is done** in Settings; it is off at first. The line below it says how many sessions the bird watches.
+
+- **Blue panel, DONE:** a session that worked for at least 30 seconds has finished. It shows the name of the project's folder and how long Claude worked, and fades after 20 seconds.
+- **Amber panel, NEEDS YOU:** a session waits for your permission or your answer. It fades when you have answered, or after 60 seconds.
+
+Click a panel to remove it. While you are away from the mouse and keyboard, it stays until you are back. While the bird is paused or hidden, the news waits. This also works with **Clingy** set to Off.
+
+Good to know:
+
+- The folder names are on your screen, also while you share it.
+- Stopping Claude yourself looks the same as finishing.
+- The bird sees sessions that run in Windows on this computer, not those in WSL or in the cloud.
+- It reads files that Claude Code does not document, so an update of Claude Code can end this until ViPet has an update too. Settings then says that it cannot read the sessions.
 
 ## Common questions
 
@@ -83,7 +101,7 @@ You can also set the volume, mute the sound, let ViPet stay visible during fulls
 
 **I hear nothing.** Check **Mute sound** and the volume in Settings, and ViPet's volume in the Windows volume mixer.
 
-**Can I remove a note?** Click it, or wait about 14 seconds.
+**Can I remove a note?** Click it, or wait about 14 seconds. Panels about Claude stay a little longer.
 
 **The bird disappeared.** It hides while a fullscreen app is in front on its screen, and comes back about a second after you leave it. To reach the settings in the meantime, start ViPet again.
 
@@ -94,6 +112,8 @@ You can also set the volume, mute the sound, let ViPet stay visible during fulls
 **Why does it never sit on some windows?** It needs a visible top edge with room above it, so it skips maximized windows and ones close to the top of the screen.
 
 **Can ViPet see what is in my windows?** It only checks their position, size, and whether they have a title. It never reads their contents. It also checks where your mouse pointer is, so the bird can react to it, and does not record it.
+
+**Can ViPet see what I do in Claude?** Only if you turn on **Tell me when Claude is done**, and then only the small status file that Claude Code keeps for each running session, in the folder `.claude\sessions`. ViPet uses four things from it: whether the session is working, since when, the folder it works in, and when its program started. It does not use anything else in there, never opens your conversations, keys or Claude settings, and saves and sends nothing.
 
 **How do I update?** Quit ViPet and replace the file with the new one. Your settings stay.
 

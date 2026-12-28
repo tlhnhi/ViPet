@@ -1,9 +1,11 @@
 //! The Windows layer: one small transparent window that moves with the pet, and what goes with it.
 
 mod canvas;
+mod claude;
 mod desktop;
 mod menu;
 mod paint;
+mod panel;
 mod props;
 mod settings_window;
 mod spoken;
@@ -13,8 +15,10 @@ use crate::behavior::{Event, Pet, Rng, World};
 use crate::character::{self, BUILT_IN_ID, Character, Result, Source};
 use crate::settings::{Clingy, Settings};
 use canvas::Canvas;
+use claude::Sessions;
 use desktop::{Layout, cursor, find_ledges, read_layout, try_cursor};
 use menu::Choice;
+use panel::Panel;
 use props::Props;
 use settings_window::SettingsWindow;
 use sound::Player;
@@ -22,6 +26,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use std::{mem, ptr};
+use vipet_core::claude::Reason;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::*;
@@ -48,6 +53,8 @@ const WINDOW_CLASS: &str = "ViPetWindow";
 
 /// Seconds between looks for a fullscreen app.
 const FULLSCREEN_CHECK: f32 = 1.0;
+/// The user is away after this many seconds without touching the mouse or the keyboard.
+const USER_IS_AWAY: f32 = 30.0;
 
 fn notify(news: u32) {
     NEWS.fetch_or(news, Relaxed);
@@ -149,6 +156,8 @@ struct App {
     props: Props,
     player: Player,
     settings_window: Option<SettingsWindow>,
+    /// Only while the user wants the bird to watch them.
+    claude: Option<Sessions>,
     pointer: POINT,
     /// Where the mouse button went down, and the pet's position relative to it.
     press: Option<(POINT, (f32, f32))>,
@@ -223,6 +232,7 @@ pub fn run(characters: PathBuf, chosen: Option<String>, open_settings: bool) -> 
         props: Props::new(hwnd)?,
         player: Player::new(),
         settings_window: None,
+        claude: None,
         pointer: cursor(),
         press: None,
         click_through: false,
@@ -258,13 +268,17 @@ impl App {
             last = Instant::now();
 
             self.check_fullscreen();
+            self.watch_claude();
             if self.hidden {
                 wait(timer, FULLSCREEN_CHECK);
                 continue;
             }
             self.update_pet(dt, released)?;
-            self.props.pull_note(self.pet.pulls_note(&self.character));
-            self.props.update(dt, self.character.scale)?;
+            if self.props.pull_note(self.pet.pulls_note(&self.character)) {
+                self.tell_again();
+            }
+            let user_is_away = self.props.has_panel() && claude::idle_seconds() > USER_IS_AWAY;
+            self.props.update(dt, self.character.scale, user_is_away)?;
             self.handle_events()?;
             self.show_pet()?;
             let until_change = self.pet.next_update_in(&self.character).min(self.props.next_update_in());
@@ -339,6 +353,7 @@ impl App {
                     let list = character::list(&self.characters);
                     let startup = desktop::starts_with_windows();
                     self.settings_window = Some(SettingsWindow::open(list, &self.settings, startup, &self.character)?);
+                    self.describe_claude();
                 }
             }
         }
@@ -374,9 +389,18 @@ impl App {
             self.pet.clingy = self.settings.clingy;
             if self.settings.clingy == Clingy::Off {
                 self.pet.let_go_of_pointer();
-                self.pet.drop_note();
-                self.props.clear();
+                if !self.pet.is_bringing_news() {
+                    self.pet.drop_note();
+                }
+                self.props.clear_all_but_panel();
             }
+        }
+        if !self.settings.watch_claude && self.claude.take().is_some() {
+            if self.pet.is_bringing_news() {
+                self.pet.drop_note();
+            }
+            self.pet.has_news = false;
+            self.props.end_panel();
         }
         if self.settings.muted {
             self.player.stop();
@@ -396,6 +420,74 @@ impl App {
             window.show_values(&self.settings, desktop::starts_with_windows());
         }
         self.settings_window = Some(window);
+        self.watch_claude();
+        self.describe_claude();
+        Ok(())
+    }
+
+    /// Looks at the Claude Code sessions, if the user wants that, and sends the bird when there is news.
+    fn watch_claude(&mut self) {
+        if !self.settings.watch_claude {
+            return;
+        }
+        let sessions = self.claude.get_or_insert_with(Sessions::new);
+        let looked = sessions.update();
+        if !self.props.has_panel() {
+            sessions.shown = None;
+        }
+        if sessions.shown.as_ref().is_some_and(|n| n.reason == Reason::Waiting && !sessions.watch.is_current(n)) {
+            if self.pet.pulls_note(&self.character).is_some() {
+                self.pet.drop_note();
+            }
+            self.props.end_panel();
+        }
+        // One panel at a time, but someone who has to wait for the user does not also wait for a panel.
+        let news = sessions.watch.news();
+        self.pet.has_news = news.is_some_and(|n| n.reason == Reason::Waiting || sessions.shown.is_none());
+        if looked {
+            self.describe_claude();
+        }
+    }
+
+    /// The panel got lost before the user could see it.
+    fn tell_again(&mut self) {
+        if let Some(sessions) = &mut self.claude
+            && let Some(news) = sessions.shown.take()
+        {
+            sessions.watch.set_told(&news, false);
+        }
+    }
+
+    fn describe_claude(&self) {
+        if let Some(window) = self.settings_window.as_ref().filter(|w| w.is_open()) {
+            window.describe_claude(self.claude.as_ref().map(Sessions::line).as_deref());
+        }
+    }
+
+    /// Puts the panel in the beak of the pet, which is outside of the screen.
+    fn show_news(&mut self) -> Result<()> {
+        let Some(sessions) = &mut self.claude else {
+            return Ok(());
+        };
+        if self.props.has_panel() {
+            let was_seen = self.props.end_panel();
+            // Those that still wait go into the new panel.
+            if let Some(old) = sessions.shown.take()
+                && (!was_seen || old.reason == Reason::Waiting)
+            {
+                sessions.watch.set_told(&old, false);
+            }
+        }
+        let (Some(news), Some(pull)) = (sessions.watch.news(), self.pet.pulls_note(&self.character)) else {
+            self.pet.drop_note(); // The user was faster.
+            return Ok(());
+        };
+        let title = format!("{}: {}. {}", news.tag(), news.project(), news.detail());
+        let life = if news.reason == Reason::Done { 20.0 } else { 60.0 };
+        let panel = Panel::new(&news, self.layout.scale)?;
+        self.props.panel(panel, &title, life, pull, self.layout.area)?;
+        sessions.watch.set_told(&news, true);
+        sessions.shown = Some(news);
         Ok(())
     }
 
@@ -456,6 +548,7 @@ impl App {
         if hide {
             self.pet.let_go_of_pointer();
             self.pet.drop_note();
+            self.tell_again();
             self.props.clear();
             self.player.stop();
             unsafe { ShowWindow(self.hwnd, SW_HIDE) };
@@ -541,6 +634,7 @@ impl App {
                         self.props.note(text, pull, area, scale)?;
                     }
                 }
+                Event::News => self.show_news()?,
             }
         }
         Ok(())
