@@ -12,7 +12,7 @@ mod world;
 mod tests;
 
 pub use rng::Rng;
-pub use world::{NOTE_WIDTH, World};
+pub use world::{NOTE_WIDTH, PANEL_WIDTH, World};
 
 use crate::character::Character;
 use crate::scenery::{Area, Ledge};
@@ -77,6 +77,8 @@ pub enum Event {
     Feather { x: f32, y: f32 },
     /// The pet starts to pull a note, see `pulls_note` and `Character::note`.
     Note { text: f32 },
+    /// The same with the news that `has_news` is about.
+    News,
 }
 
 pub struct Pet {
@@ -116,6 +118,10 @@ pub struct Pet {
     last_note: f64,
     /// The side of the screen that the note comes from.
     note_from_left: bool,
+    /// It gets news, not a note of its own.
+    brings_news: bool,
+    /// There is something to tell the user, so the pet gets it as soon as it can, also when `clingy` is off.
+    pub has_news: bool,
     /// How far from that side the pet pulls it.
     note_pull: f32,
     /// Past the side of the screen, at least in part, while it gets a note.
@@ -171,6 +177,8 @@ impl Pet {
             next_sound: 0.0,
             last_note: 0.0,
             note_from_left: false,
+            brings_news: false,
+            has_news: false,
             note_pull: 0.0,
             outside: false,
             last_theft: 0.0,
@@ -316,6 +324,9 @@ impl Pet {
         self.clock += dt as f64;
         self.elapsed += dt;
         self.notice_pointer(dt, world);
+        if self.can_get_news(world) {
+            self.fetch_note(true, world);
+        }
         match self.activity {
             Activity::Held => {}
             Activity::Fly => self.update_flight(world),
@@ -434,7 +445,7 @@ impl Pet {
             && !world.pointer_busy
             && self.clock - self.last_theft > SECONDS_BETWEEN_THEFTS
             && world.pointer.is_some_and(|(x, _)| world.pointer_hug(x < self.x).is_some());
-        let (needed, room) = world.note_room();
+        let (needed, room) = world.note_room(NOTE_WIDTH);
         let writes = self.perch.is_none()
             && !c.notes.is_empty()
             && needed <= room
@@ -473,7 +484,7 @@ impl Pet {
                 self.last_theft = self.clock;
                 return self.fly_to_pointer(world, true, 0);
             }
-            Activity::Note => return self.fetch_note(world),
+            Activity::Note => return self.fetch_note(false, world),
             Activity::Hop => {
                 let hops = self.rng.range(2.0, 7.0).floor();
                 self.begin(Activity::Hop, hops * self.hop_seconds(c));

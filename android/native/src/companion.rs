@@ -282,7 +282,7 @@ impl Companion {
                         self.feather = Some(Feather::new((x, y), size, self.area.ground));
                     }
                 }
-                Event::Note { .. } => {}
+                Event::Note { .. } | Event::News => {}
             }
         }
         let sound = chosen?;

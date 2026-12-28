@@ -76,6 +76,8 @@ pub struct Settings {
     pub volume: u8,
     pub muted: bool,
     pub hide_in_fullscreen: bool,
+    /// Tells the user when a Claude Code session is done or needs them. Only on Windows.
+    pub watch_claude: bool,
 }
 
 impl Default for Settings {
@@ -87,6 +89,7 @@ impl Default for Settings {
             volume: DEFAULT_VOLUME,
             muted: false,
             hide_in_fullscreen: true,
+            watch_claude: false,
         }
     }
 }
@@ -136,6 +139,7 @@ mod tests {
             volume: 75,
             muted: true,
             hide_in_fullscreen: false,
+            watch_claude: true,
         };
         changed.save(&file).unwrap();
         assert_eq!(Settings::load(&file), changed);
@@ -144,7 +148,7 @@ mod tests {
 
         fs::write(&file, "clingy = \"needy\"\nvolume = 200\nfrom_the_future = 1\n").unwrap();
         let partial = Settings::load(&file);
-        assert_eq!((partial.clingy, partial.volume, partial.muted), (Clingy::Needy, 100, false));
+        assert_eq!((partial.clingy, partial.volume, partial.muted, partial.watch_claude), (Clingy::Needy, 100, false, false));
         assert_eq!(partial.size, LARGEST, "as before there was a choice");
         for (written, size) in [("300", 100), ("-5", 50), ("0", 50), ("62", 60), ("63", 65), ("75", 75), ("\"big\"", 100), ("70.5", 100)] {
             fs::write(&file, format!("size = {written}\nvolume = 7\n")).unwrap();

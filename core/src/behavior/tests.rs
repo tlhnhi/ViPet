@@ -667,7 +667,7 @@ fn clingy_levels_do_what_they_promise() {
 fn fetching(c: &Character, x: f32) -> Pet {
     let mut pet = standing(Activity::Idle, c);
     pet.x = x;
-    pet.fetch_note(&World { area: AREA, character: c, pointer: Some(FAR_AWAY), pointer_busy: false, ledges: &Vec::new });
+    pet.fetch_note(false, &World { area: AREA, character: c, pointer: Some(FAR_AWAY), pointer_busy: false, ledges: &Vec::new });
     pet
 }
 
@@ -1142,4 +1142,77 @@ fn an_annoyed_phone_bird_loses_its_feather_high_enough_to_see_it_fall() {
         }
         assert!(!feathers.is_empty() && feathers[0] > 90.0, "seed {seed}: {feathers:?}");
     }
+}
+
+#[test]
+fn it_brings_news_whatever_it_is_doing_and_only_then() {
+    let c = green_lovebird();
+    for clingy in Clingy::ALL {
+        for (seed, start) in [
+            Activity::Idle, Activity::Walk, Activity::Sleep, Activity::Preen, Activity::Sing, Activity::Play,
+            Activity::Hop, Activity::Annoyed, Activity::Fly, Activity::Fall,
+        ].into_iter().enumerate() {
+            for on_window in [false, true] {
+                let mut pet = perched(seed as u64 + 1);
+                pet.clingy = clingy;
+                if !on_window {
+                    (pet.y, pet.perch) = (AREA.ground, None);
+                }
+                match start {
+                    Activity::Fly => pet.fly_somewhere(&World { area: AREA, character: &c, pointer: None, pointer_busy: false, ledges: &|| vec![SHELF] }, None),
+                    Activity::Fall => pet.fall((0.0, 0.0)),
+                    _ => pet.begin(start, 1.5),
+                }
+                pet.has_news = true;
+                let (mut news, mut last, mut widest) = (0, (pet.x, pet.y), None);
+                while news == 0 || pet.is_fetching() {
+                    assert!(pet.clock < 60.0, "{start:?}, {clingy:?}: still {:?}", pet.activity);
+                    step(&mut pet, &c, STEP, &[SHELF]);
+                    news += pet.take_events().iter().filter(|e| matches!(e, Event::News)).count();
+                    assert!((pet.x - last.0).hypot(pet.y - last.1) < 40.0, "{start:?} jumped while {:?}", pet.activity);
+                    last = (pet.x, pet.y);
+                    widest = pet.pulls_note(&c).or(widest);
+                }
+                assert_eq!((news, pet.activity), (1, Activity::Note));
+                let (edge, from_left) = widest.unwrap();
+                let far_edge = if from_left { edge - PANEL_WIDTH } else { edge + PANEL_WIDTH };
+                assert!((0.0..=1000.0).contains(&far_edge), "the panel ends at {far_edge}");
+            }
+        }
+    }
+}
+
+#[test]
+fn news_waits_while_the_pet_is_paused_or_held() {
+    let c = green_lovebird();
+    let mut pet = standing(Activity::Idle, &c);
+    pet.set_paused(true);
+    pet.has_news = true;
+    for _ in 0..1200 {
+        step(&mut pet, &c, STEP, &[]);
+        assert!(!pet.is_fetching());
+    }
+    pet.set_paused(false);
+    pet.grab();
+    for _ in 0..600 {
+        step(&mut pet, &c, STEP, &[]);
+        assert!(pet.is_held());
+    }
+    pet.release(&c);
+    while !pet.is_bringing_news() {
+        assert!(pet.clock < 60.0, "still {:?}", pet.activity);
+        step(&mut pet, &c, STEP, &[]);
+    }
+}
+
+#[test]
+fn news_that_is_old_by_the_time_it_gets_there_stays_outside() {
+    let c = green_lovebird();
+    let mut pet = standing(Activity::Idle, &c);
+    pet.has_news = true;
+    step(&mut pet, &c, STEP, &[]);
+    assert!(pet.is_bringing_news());
+    pet.has_news = false;
+    settle(&mut pet, &c, &[]);
+    assert!(!pet.take_events().contains(&Event::News));
 }

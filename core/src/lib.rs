@@ -2,6 +2,7 @@
 
 pub mod behavior;
 pub mod character;
+pub mod claude;
 pub mod props;
 pub mod scenery;
 pub mod settings;
