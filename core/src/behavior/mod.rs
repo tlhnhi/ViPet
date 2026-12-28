@@ -222,7 +222,7 @@ impl Pet {
     pub fn picture(&self, character: &Character) -> (&'static str, usize) {
         let name = self.animation(character);
         let animation = character.animation(name);
-        let mut step = animation.step_at(self.elapsed);
+        let mut step = animation.step_at(self.elapsed * self.haste());
         if self.activity == Activity::Drag {
             step = animation.sequence.len() - 1 - step; // It walks backwards.
         }

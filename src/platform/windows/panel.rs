@@ -45,6 +45,9 @@ const AMBER: Colors = Colors {
     tag: [0x7A, 0x43, 0x00],
     glow: Some([0xFF, 0xB9, 0x38]),
 };
+/// The panel flashes in these. Its text stays readable.
+const BLUE_FLASH: Colors = Colors { fill: [0x4C, 0xC9, 0xF5], tag: BLUE.ink, ..BLUE };
+const AMBER_FLASH: Colors = Colors { fill: [0xFF, 0xB9, 0x38], tag: AMBER.ink, ..AMBER };
 const UNLIT: Colors = Colors {
     line: [0x5F, 0x7F, 0x92],
     fill: [0xDC, 0xE7, 0xEC],
@@ -53,17 +56,23 @@ const UNLIT: Colors = Colors {
     glow: None,
 };
 
-/// The same panel twice, and how many pixels its glow takes on each side.
+/// The same panel in three lights, and how many pixels its glow takes on each side.
 pub struct Panel {
     pub unlit: Canvas,
     pub lit: Canvas,
+    pub flash: Canvas,
     pub glow: i32,
 }
 
 impl Panel {
     pub fn new(news: &News, scale: f32) -> Result<Self> {
-        let colors = if news.reason == Reason::Done { BLUE } else { AMBER };
-        Ok(Self { unlit: draw(news, &UNLIT, scale)?, lit: draw(news, &colors, scale)?, glow: (GLOW * scale).round() as i32 })
+        let (lit, flash) = if news.reason == Reason::Done { (BLUE, BLUE_FLASH) } else { (AMBER, AMBER_FLASH) };
+        Ok(Self {
+            unlit: draw(news, &UNLIT, scale)?,
+            lit: draw(news, &lit, scale)?,
+            flash: draw(news, &flash, scale)?,
+            glow: (GLOW * scale).round() as i32,
+        })
     }
 }
 
@@ -228,7 +237,8 @@ mod tests {
         for scale in [1.0, 1.25, 1.5, 2.0] {
             for (status, names) in [("idle", vec!["ViPet"]), ("waiting", vec!["a", "b", "c"]), ("idle", vec!["漢字漢字漢字漢字漢字漢字漢字漢字"])] {
                 let panel = Panel::new(&news(status, &names), scale).unwrap();
-                let Panel { mut unlit, mut lit, glow } = panel;
+                let Panel { mut unlit, mut lit, flash, glow } = panel;
+                assert_eq!((flash.width, flash.height), (lit.width, lit.height));
                 let opacity = |canvas: &mut Canvas, x: f32, y: f32| {
                     let (x, y) = ((x * scale) as i32 + glow, (y * scale) as i32 + glow);
                     let i = ((y * canvas.width + x) * 4 + 3) as usize;

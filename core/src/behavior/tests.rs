@@ -1176,7 +1176,8 @@ fn it_brings_news_whatever_it_is_doing_and_only_then() {
                 assert_eq!((news, pet.activity), (1, Activity::Note));
                 let (edge, from_left) = widest.unwrap();
                 let far_edge = if from_left { edge - PANEL_WIDTH } else { edge + PANEL_WIDTH };
-                assert!((0.0..=1000.0).contains(&far_edge), "the panel ends at {far_edge}");
+                let middle = (edge + far_edge) / 2.0;
+                assert!((middle - 500.0).abs() < 5.0, "the middle of the panel is at {middle}");
             }
         }
     }

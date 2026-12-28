@@ -19,6 +19,13 @@ const MAX_PROPS: usize = 40;
 const NOTE_LIFE: f32 = 14.0;
 /// When a panel that the pet let go of changes between unlit and lit.
 const FLICKER: [f32; 5] = [0.1, 0.2, 0.35, 0.45, 0.6];
+/// When the first flash starts. There is never more than one in a second, for people who cannot stand flicker.
+const FIRST_FLASH: f32 = 1.2;
+/// A flash is this long, and the next one starts a second after it started.
+const FLASH: f32 = 0.4;
+/// How many flashes come at first. After those, two come every `FLASH_ROUND` seconds as a reminder.
+const FLASHES: u32 = 6;
+const FLASH_ROUND: u32 = 6;
 /// The user had enough time to see a panel.
 const SEEN: f32 = 5.0;
 
@@ -30,11 +37,52 @@ enum Kind {
     Panel { glow: i32 },
 }
 
+/// How a panel looks.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Light {
+    Unlit,
+    Lit,
+    Flash,
+}
+
+impl Light {
+    /// This many seconds after the pet let go of the panel.
+    fn at(time: f32) -> Self {
+        let flips = FLICKER.iter().filter(|at| time >= **at).count();
+        if flips % 2 == 0 {
+            return Self::Unlit;
+        }
+        let since = time - FIRST_FLASH;
+        let second = since.max(0.0) as u32;
+        let flashes = second < FLASHES || (second - FLASHES) % FLASH_ROUND >= FLASH_ROUND - 2;
+        if since >= 0.0 && flashes && since.fract() < FLASH { Self::Flash } else { Self::Lit }
+    }
+
+    /// Seconds until it may look different.
+    fn next_change_in(time: f32) -> f32 {
+        let since = time - FIRST_FLASH;
+        let next = if let Some(at) = FLICKER.iter().find(|at| **at > time) {
+            at - time
+        } else if since < 0.0 {
+            -since
+        } else if since.fract() < FLASH {
+            FLASH - since.fract()
+        } else {
+            1.0 - since.fract()
+        };
+        next + 0.001
+    }
+}
+
 struct Prop {
     hwnd: HWND,
     canvas: Canvas,
-    /// How a panel looks once it is lit.
-    lit: Option<Canvas>,
+    /// How a panel looks once it is lit, and while it flashes.
+    lights: Option<(Canvas, Canvas)>,
+    /// Seconds since the pet let go of a panel. Unlike its age, this goes on while the user is away.
+    lit_for: f32,
+    /// Animations are off in Windows: a panel is lit at once and does not flash.
+    steady: bool,
     kind: Kind,
     /// Top left corner.
     x: f32,
@@ -47,7 +95,7 @@ struct Prop {
     ends: bool,
     /// What is past the sides of this does not show.
     area: Option<Area>,
-    shown: Option<(i32, i32, u8, bool)>,
+    shown: Option<(i32, i32, u8, Light)>,
 }
 
 impl Drop for Prop {
@@ -120,10 +168,10 @@ impl Props {
 
     /// The same with news, unlit until the pet lets go. It stays for `life` seconds of the user being there.
     pub fn panel(&mut self, panel: Panel, title: &str, life: f32, pull: (f32, bool), area: Area) -> Result<()> {
-        let Panel { unlit, lit, glow } = panel;
+        let Panel { unlit, lit, flash, glow } = panel;
         let at = (note_left(pull, &unlit, glow), area.ground - (unlit.height - glow) as f32);
         let mut prop = Prop::new(unlit, Kind::Panel { glow }, at, life, Some(area));
-        prop.lit = Some(lit);
+        prop.lights = Some((lit, flash));
         self.add(prop, title)
     }
 
@@ -136,7 +184,7 @@ impl Props {
         let Some(prop) = self.items.iter_mut().find(|p| p.is_panel() && !p.ends) else {
             return;
         };
-        (prop.canvas, prop.lit) = (panel.unlit, Some(panel.lit));
+        (prop.canvas, prop.lights) = (panel.unlit, Some((panel.lit, panel.flash)));
         prop.shown = None;
         unsafe { SetWindowTextW(prop.hwnd, wide(title).as_ptr()) };
     }
@@ -162,9 +210,7 @@ impl Props {
                 continue;
             }
             prop.held = false;
-            if prop.is_panel() && !may_animate() {
-                prop.age += FLICKER[FLICKER.len() - 1]; // Lit at once.
-            }
+            prop.steady = !may_animate();
             // Nobody can read a note that is not all the way in.
             // What is missing of the glow does not matter.
             let past = prop.area.map_or((0, 0), |area| prop.canvas.past_sides(prop.x.round() as i32, &area));
@@ -200,6 +246,7 @@ impl Props {
     /// A panel that is lit does not get older while the user is away, unless it fades already.
     pub fn update(&mut self, dt: f32, scale: f32, user_is_away: bool) -> Result<()> {
         for prop in self.items.iter_mut().filter(|p| !p.held) {
+            prop.lit_for += dt;
             let stands = prop.age > 1.0 && prop.age < prop.life - FADE_OUT;
             if user_is_away && prop.is_panel() && !prop.ends && stands {
                 continue;
@@ -225,7 +272,10 @@ impl Prop {
     fn new(canvas: Canvas, kind: Kind, (x, y): (f32, f32), life: f32, area: Option<Area>) -> Self {
         let held = area.is_some();
         let age = if held { FADE_IN } else { 0.0 };
-        Self { hwnd: ptr::null_mut(), canvas, lit: None, kind, x, y, age, life, held, ends: false, area, shown: None }
+        Self {
+            hwnd: ptr::null_mut(), canvas, lights: None, lit_for: 0.0, steady: false,
+            kind, x, y, age, life, held, ends: false, area, shown: None,
+        }
     }
 
     fn is_panel(&self) -> bool {
@@ -236,19 +286,30 @@ impl Prop {
         if let Kind::Panel { glow } = self.kind { glow } else { 0 }
     }
 
-    /// The picture for now, and whether it is the lit one.
-    fn picture(&self) -> (&Canvas, bool) {
-        let flips = FLICKER.iter().filter(|at| self.age - FADE_IN >= **at).count();
-        match &self.lit {
-            Some(lit) if !self.held && flips % 2 == 1 => (lit, true),
-            _ => (&self.canvas, false),
+    fn light(&self) -> Light {
+        if self.held {
+            Light::Unlit
+        } else if self.steady {
+            Light::Lit
+        } else {
+            Light::at(self.lit_for)
+        }
+    }
+
+    /// The picture for this light. Only a panel has more than one.
+    fn picture(&self, light: Light) -> &Canvas {
+        match (&self.lights, light) {
+            (Some((lit, _)), Light::Lit) => lit,
+            (Some((_, flash)), Light::Flash) => flash,
+            _ => &self.canvas,
         }
     }
 
     fn show(&mut self) -> Result<()> {
         let opacity = props::opacity(self.age, self.life);
-        let (canvas, is_lit) = self.picture();
-        let now = (self.x.round() as i32, self.y.round() as i32, (opacity * 255.0) as u8, is_lit);
+        let light = self.light();
+        let canvas = self.picture(light);
+        let now = (self.x.round() as i32, self.y.round() as i32, (opacity * 255.0) as u8, light);
         if self.shown != Some(now) {
             let cut = self.area.map_or((0, 0), |area| canvas.past_sides(now.0, &area));
             canvas.present(self.hwnd, now.0, now.1, now.2, cut)?;
@@ -265,9 +326,8 @@ impl Prop {
             Kind::Feather(feather) => feather.next_update_in(),
             Kind::Note => props::next_fade_in(self.age, self.life),
             Kind::Panel { .. } => {
-                let since = self.age - FADE_IN;
-                let flicker = FLICKER.iter().find(|at| **at > since).map_or(f32::INFINITY, |at| at - since + 0.001);
-                flicker.min(props::next_fade_in(self.age, self.life))
+                let change = if self.steady { f32::INFINITY } else { Light::next_change_in(self.lit_for) };
+                change.min(props::next_fade_in(self.age, self.life))
             }
         }
     }
@@ -406,18 +466,38 @@ mod tests {
     }
 
     #[test]
-    fn a_panel_flickers_twice_and_stays_lit() {
+    fn a_panel_flickers_flashes_and_reminds_even_while_the_user_is_away() {
         let mut props = with_panel(300.0);
-        let is_lit = |props: &Props| props.items[0].picture().1;
-        assert!(!is_lit(&props));
+        assert_eq!(props.items[0].light(), Light::Unlit);
         props.pull_note(None);
-        props.items[0].age = FADE_IN; // As with animations on, whatever this computer has.
-        let mut changes = 0;
-        for _ in 0..200 {
-            let before = is_lit(&props);
+        props.items[0].steady = false; // As with animations on, whatever this computer has.
+        let mut flashes = vec![];
+        let mut last = Light::Unlit;
+        for i in 0..2500 {
             props.update(0.01, 1.0, true).unwrap();
-            changes += (is_lit(&props) != before) as u32;
+            let light = props.items[0].light();
+            if light == Light::Flash && last != light {
+                flashes.push(i / 100);
+            }
+            assert!(i < 60 || light != Light::Unlit, "dark again after {i}");
+            last = light;
         }
-        assert_eq!((changes, is_lit(&props)), (FLICKER.len() as u32, true));
+        assert_eq!(flashes, [1, 2, 3, 4, 5, 6, 11, 12, 17, 18, 23, 24]);
+        props.items[0].steady = true;
+        assert_eq!(props.items[0].light(), Light::Lit);
+    }
+
+    #[test]
+    fn a_panel_wakes_up_for_every_change_of_its_light() {
+        let mut time = 0.0;
+        while time < 20.0 {
+            let next = Light::next_change_in(time);
+            assert!(next > 0.0);
+            for part in 1..20 {
+                let between = time + (next - 0.002).max(0.0) * part as f32 / 20.0;
+                assert_eq!(Light::at(between), Light::at(time), "missed a change at {between}");
+            }
+            time += next;
+        }
     }
 }

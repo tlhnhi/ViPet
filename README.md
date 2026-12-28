@@ -82,6 +82,8 @@ If you use [Claude Code](https://claude.com/claude-code) in a terminal, the bird
 - **Blue panel, DONE:** a session that worked for at least 30 seconds has finished. It shows the name of the project's folder and how long Claude worked, and fades after 20 seconds.
 - **Amber panel, NEEDS YOU:** a session waits for your permission or your answer. It fades when you have answered, or after 60 seconds.
 
+The bird runs with the panel to the middle of the screen, just above the taskbar. The panel flashes six times and then twice every six seconds, so that you notice it. It does not flash if animations are off in Windows.
+
 Click a panel to remove it. While you are away from the mouse and keyboard, it stays until you are back. While the bird is paused or hidden, the news waits. This also works with **Clingy** set to Off.
 
 Good to know:
