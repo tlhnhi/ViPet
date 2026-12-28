@@ -27,11 +27,18 @@ pub const PROMISE: &str = "Shows the project's folder name. Never reads your cha
 
 type Found = Vec<(u32, Option<Session>)>;
 
+/// What was found, and when. The clock of the files may be set, so it does not measure time between looks.
+struct Look {
+    at: Instant,
+    clock: SystemTime,
+    found: Found,
+}
+
 pub struct Sessions {
     pub watch: Watch,
     /// What the panel says that is on the screen or on its way.
     pub shown: Option<News>,
-    looks: Receiver<(Instant, Found)>,
+    looks: Receiver<Look>,
     last_look: Option<Instant>,
     /// The thread ends when this is dropped.
     _stop: Sender<()>,
@@ -42,23 +49,23 @@ pub struct Sessions {
 impl Sessions {
     /// Starts to look at the files. A virus scanner can make that slow, so the bird does not wait for it.
     pub fn new() -> Self {
-        let (found, looks) = channel();
+        let (sender, looks) = channel();
         let (_stop, stopped) = channel();
         // Without a thread there are no sessions, and the settings say so.
-        let _ = thread::Builder::new().stack_size(STACK).spawn(move || look_until(&stopped, &found));
+        let _ = thread::Builder::new().stack_size(STACK).spawn(move || look_until(&stopped, &sender));
         Self { watch: Watch::default(), shown: None, looks, last_look: None, _stop, watched: 0, unreadable: 0 }
     }
 
     /// Takes in what was found since the last time. Returns whether there was something.
     pub fn update(&mut self) -> bool {
         let mut is_new = false;
-        while let Ok((at, sessions)) = self.looks.try_recv() {
+        while let Ok(Look { at, clock, found }) = self.looks.try_recv() {
             is_new = true;
             let dt = self.last_look.replace(at).map_or(0.0, |last| at.duration_since(last).as_secs_f32());
-            self.watched = sessions.iter().filter(|(_, session)| session.is_some()).count();
-            self.unreadable = sessions.len() - self.watched;
-            let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0);
-            self.watch.look(sessions, dt, now);
+            self.watched = found.iter().filter(|(_, session)| session.is_some()).count();
+            self.unreadable = found.len() - self.watched;
+            let now = clock.duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0);
+            self.watch.look(found, dt, now);
         }
         is_new
     }
@@ -74,14 +81,15 @@ impl Sessions {
     }
 }
 
-fn look_until(stopped: &Receiver<()>, found: &Sender<(Instant, Found)>) {
+fn look_until(stopped: &Receiver<()>, looks: &Sender<Look>) {
     let mut place = Err(NoFolder::Yet);
     loop {
         if matches!(place, Err(NoFolder::Yet)) {
             place = folder(std::env::var_os("CLAUDE_CONFIG_DIR"), std::env::var_os("USERPROFILE"));
         }
-        let sessions = place.as_deref().map_or_else(|_| Vec::new(), read_all);
-        if found.send((Instant::now(), sessions)).is_err() || stopped.recv_timeout(LOOK) != Err(RecvTimeoutError::Timeout) {
+        let found = place.as_deref().map_or_else(|_| Vec::new(), read_all);
+        let look = Look { at: Instant::now(), clock: SystemTime::now(), found };
+        if looks.send(look).is_err() || stopped.recv_timeout(LOOK) != Err(RecvTimeoutError::Timeout) {
             return;
         }
     }
@@ -131,6 +139,8 @@ fn read_all(folder: &Path) -> Found {
         // Not a link, which could lead anywhere.
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
         .filter_map(|entry| Some((process_number(entry.file_name().to_str()?)?, entry.path())))
+        // First of all, so that files of sessions that crashed do not take the place of others.
+        .filter(|(process, _)| is_running(*process, None))
         .take(MOST_FILES)
         .filter_map(|(process, file)| {
             let session = read(&file);
@@ -222,7 +232,9 @@ mod tests {
         fs::write(dir.join(format!("{me}.json")), good).unwrap();
         fs::write(dir.join(format!("{me}.key")), good).unwrap();
         // No process has a number this high.
-        fs::write(dir.join("4000000000.json"), good).unwrap();
+        for process in 4_000_000_000..4_000_000_000 + MOST_FILES as u32 + 20 {
+            fs::write(dir.join(format!("{process}.json")), good).unwrap();
+        }
         let folder = folder(Some(base.clone().into()), None).unwrap();
         let found = read_all(&folder);
         assert_eq!(found.len(), 1, "{found:?}");

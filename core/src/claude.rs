@@ -6,6 +6,7 @@
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashMap;
+use std::fmt;
 
 // Seconds.
 /// A session that worked for less than this is done before the user has looked away.
@@ -111,6 +112,13 @@ impl News {
     }
 }
 
+/// In one line, for screen readers.
+impl fmt::Display for News {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}: {}. {}", self.tag(), self.project(), self.detail())
+    }
+}
+
 fn duration(seconds: f32) -> String {
     let minutes = (seconds / 60.0).round() as u32;
     match minutes {
@@ -137,13 +145,21 @@ impl Seen {
         Self { told: first_look, session, steady: 0.0, worked }
     }
 
-    fn update(&mut self, session: Session, dt: f32) {
-        if self.session.status == session.status {
-            self.steady += dt;
-            if session.status == Status::Busy {
-                self.worked += dt;
+    fn update(&mut self, session: Session, dt: f32, now: f64) {
+        // The same status with a new beginning: there was another one between two looks.
+        let is_new = self.session.status != session.status
+            || self.session.since.zip(session.since).is_some_and(|(old, new)| old != new);
+        // How much of the time since the last look belongs to the old status, and how much to the new one.
+        let (before, after) = match session.since {
+            _ if !is_new => (dt, 0.0),
+            Some(since) => {
+                let after = (((now - since) / 1000.0) as f32).clamp(0.0, dt);
+                (dt - after, after)
             }
-        } else {
+            None => (0.0, 0.0),
+        };
+        self.pass(before);
+        if is_new {
             if self.session.status == Status::Idle && self.steady >= DONE_FOR {
                 self.worked = 0.0;
             }
@@ -151,6 +167,14 @@ impl Seen {
             self.told = false;
         }
         self.session = session;
+        self.pass(after);
+    }
+
+    fn pass(&mut self, seconds: f32) {
+        self.steady += seconds;
+        if self.session.status == Status::Busy {
+            self.worked += seconds;
+        }
     }
 
     fn news(&self) -> Option<Reason> {
@@ -182,7 +206,7 @@ impl Watch {
                 continue;
             };
             match seen.get_mut(&id) {
-                Some(known) => known.update(session, dt.min(LONGEST_LOOK)),
+                Some(known) => known.update(session, dt.min(LONGEST_LOOK), now),
                 None => {
                     seen.insert(id, Seen::new(session, first_look, now));
                 }
@@ -210,15 +234,18 @@ impl Watch {
         }
     }
 
-    /// Whether this is still so for any of its sessions. The user may have answered in the meantime.
-    pub fn is_current(&self, news: &News) -> bool {
+    /// The part of this news, which the user got, that is still so. They may have answered in the meantime.
+    pub fn left_of(&self, news: &News) -> Option<News> {
         let status = match news.reason {
             Reason::Done => Status::Idle,
             Reason::Waiting => Status::Waiting,
         };
-        news.sessions.iter().any(|(id, _)| {
-            self.seen.as_ref().and_then(|seen| seen.get(id)).is_some_and(|s| s.session.status == status)
-        })
+        let mut left = news.clone();
+        left.sessions.retain(|(id, _)| {
+            // One that is not told yet has begun again since.
+            self.seen.as_ref().and_then(|seen| seen.get(id)).is_some_and(|s| s.session.status == status && s.told)
+        });
+        (!left.sessions.is_empty()).then_some(left)
     }
 }
 
@@ -322,11 +349,11 @@ mod tests {
         let news = watch.news().unwrap();
         assert_eq!((news.tag().as_str(), news.detail().as_str()), ("NEEDS YOU", "Claude is waiting"));
         watch.set_told(&news, true);
-        assert!(watch.news().is_none() && watch.is_current(&news));
+        assert!(watch.news().is_none() && watch.left_of(&news).as_ref() == Some(&news));
         watch.set_told(&news, false);
         assert_eq!(watch.news(), Some(news.clone()), "it got lost on the way");
         pass(&mut watch, 2, &[(1, Busy, "a")]);
-        assert!(watch.news().is_none() && !watch.is_current(&news), "answered");
+        assert!(watch.news().is_none() && watch.left_of(&news).is_none(), "answered");
         pass(&mut watch, 40, &[(1, Busy, "a")]);
         pass(&mut watch, 6, &[(1, Idle, "a")]);
         assert_eq!(told(&mut watch), texts("DONE", "a", "Claude worked 42 s"), "waiting is not work");
@@ -365,6 +392,65 @@ mod tests {
         }
         pass(&mut watch, 6, &[(1, Idle, "a")]);
         assert_eq!(watch.news(), None);
+    }
+
+    /// A session whose file says when its status began, in seconds.
+    fn since(status: Status, seconds: f64) -> Option<Session> {
+        Some(Session { since: Some(seconds * 1000.0), ..session(status, "a") })
+    }
+
+    /// Looks every two seconds after `from`, up to `to`.
+    fn pass_since(watch: &mut Watch, (from, to): (u32, u32), sessions: &[(u32, Status, f64)]) {
+        for now in (from + 2..=to).step_by(2) {
+            let sessions = sessions.iter().map(|&(id, status, at)| (id, since(status, at))).collect();
+            watch.look(sessions, 2.0, now as f64 * 1000.0);
+        }
+    }
+
+    #[test]
+    fn a_new_question_right_after_an_answer_is_news() {
+        let mut watch = Watch::default();
+        pass_since(&mut watch, (0, 10), &[(1, Busy, 0.0)]);
+        pass_since(&mut watch, (10, 30), &[(1, Waiting, 11.0)]);
+        let news = watch.news().unwrap();
+        watch.set_told(&news, true);
+        // Answered at 30.1, and no look saw it working.
+        pass_since(&mut watch, (30, 38), &[(1, Waiting, 30.5)]);
+        assert_eq!((watch.left_of(&news), watch.news()), (None, None), "the old question is gone");
+        pass_since(&mut watch, (38, 42), &[(1, Waiting, 30.5)]);
+        assert_eq!(watch.news().unwrap().reason, Reason::Waiting);
+    }
+
+    #[test]
+    fn work_is_timed_by_the_file_and_not_by_the_looks() {
+        for (end, is_news) in [(41.1, true), (39.5, false)] {
+            let mut watch = Watch::default();
+            pass_since(&mut watch, (0, 10), &[(1, Idle, 0.0)]);
+            pass_since(&mut watch, (10, 40), &[(1, Busy, 10.1)]);
+            pass_since(&mut watch, (40, 48), &[(1, Idle, end)]);
+            assert_eq!(watch.news().is_some(), is_news, "{end}");
+        }
+    }
+
+    #[test]
+    fn the_newest_goes_first_within_one_look() {
+        let mut watch = Watch::default();
+        pass_since(&mut watch, (0, 40), &[(1, Busy, 0.0), (2, Busy, 0.0), (3, Busy, 0.0)]);
+        pass_since(&mut watch, (40, 48), &[(1, Idle, 40.2), (2, Idle, 41.8), (3, Idle, 41.0)]);
+        let order: Vec<_> = watch.news().unwrap().sessions.iter().map(|(id, _)| *id).collect();
+        assert_eq!(order, [2, 3, 1]);
+    }
+
+    #[test]
+    fn an_answered_session_leaves_the_news() {
+        let mut watch = Watch::default();
+        pass(&mut watch, 4, &[(1, Busy, "a"), (2, Busy, "b")]);
+        pass(&mut watch, 14, &[(1, Waiting, "a"), (2, Waiting, "b")]);
+        let news = watch.news().unwrap();
+        watch.set_told(&news, true);
+        pass(&mut watch, 2, &[(1, Busy, "a"), (2, Waiting, "b")]);
+        let left = watch.left_of(&news).unwrap();
+        assert_eq!((left.tag().as_str(), left.project(), left.detail().as_str()), ("NEEDS YOU", "b", "Claude is waiting"));
     }
 
     #[test]

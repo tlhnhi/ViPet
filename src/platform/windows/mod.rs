@@ -268,7 +268,7 @@ impl App {
             last = Instant::now();
 
             self.check_fullscreen();
-            self.watch_claude();
+            self.watch_claude()?;
             if self.hidden {
                 wait(timer, FULLSCREEN_CHECK);
                 continue;
@@ -420,26 +420,35 @@ impl App {
             window.show_values(&self.settings, desktop::starts_with_windows());
         }
         self.settings_window = Some(window);
-        self.watch_claude();
+        self.watch_claude()?;
         self.describe_claude();
         Ok(())
     }
 
     /// Looks at the Claude Code sessions, if the user wants that, and sends the bird when there is news.
-    fn watch_claude(&mut self) {
+    fn watch_claude(&mut self) -> Result<()> {
         if !self.settings.watch_claude {
-            return;
+            return Ok(());
         }
         let sessions = self.claude.get_or_insert_with(Sessions::new);
         let looked = sessions.update();
         if !self.props.has_panel() {
             sessions.shown = None;
         }
-        if sessions.shown.as_ref().is_some_and(|n| n.reason == Reason::Waiting && !sessions.watch.is_current(n)) {
-            if self.pet.pulls_note(&self.character).is_some() {
-                self.pet.drop_note();
+        if looked && let Some(shown) = sessions.shown.as_mut().filter(|n| n.reason == Reason::Waiting) {
+            match sessions.watch.left_of(shown) {
+                Some(left) if left != *shown => {
+                    self.props.change_panel(Panel::new(&left, self.layout.scale)?, &left.to_string());
+                    *shown = left;
+                }
+                Some(_) => {}
+                None => {
+                    if self.pet.pulls_note(&self.character).is_some() {
+                        self.pet.drop_note();
+                    }
+                    self.props.end_panel();
+                }
             }
-            self.props.end_panel();
         }
         // One panel at a time, but someone who has to wait for the user does not also wait for a panel.
         let news = sessions.watch.news();
@@ -447,6 +456,7 @@ impl App {
         if looked {
             self.describe_claude();
         }
+        Ok(())
     }
 
     /// The panel got lost before the user could see it.
@@ -482,10 +492,9 @@ impl App {
             self.pet.drop_note(); // The user was faster.
             return Ok(());
         };
-        let title = format!("{}: {}. {}", news.tag(), news.project(), news.detail());
         let life = if news.reason == Reason::Done { 20.0 } else { 60.0 };
         let panel = Panel::new(&news, self.layout.scale)?;
-        self.props.panel(panel, &title, life, pull, self.layout.area)?;
+        self.props.panel(panel, &news.to_string(), life, pull, self.layout.area)?;
         sessions.watch.set_told(&news, true);
         sessions.shown = Some(news);
         Ok(())
@@ -548,7 +557,9 @@ impl App {
         if hide {
             self.pet.let_go_of_pointer();
             self.pet.drop_note();
-            self.tell_again();
+            if !self.props.end_panel() {
+                self.tell_again();
+            }
             self.props.clear();
             self.player.stop();
             unsafe { ShowWindow(self.hwnd, SW_HIDE) };

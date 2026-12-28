@@ -131,6 +131,16 @@ impl Props {
         self.items.iter().any(Prop::is_panel)
     }
 
+    /// Shows this in the place of the panel that is there.
+    pub fn change_panel(&mut self, panel: Panel, title: &str) {
+        let Some(prop) = self.items.iter_mut().find(|p| p.is_panel() && !p.ends) else {
+            return;
+        };
+        (prop.canvas, prop.lit) = (panel.unlit, Some(panel.lit));
+        prop.shown = None;
+        unsafe { SetWindowTextW(prop.hwnd, wide(title).as_ptr()) };
+    }
+
     /// Lets the panel fade now. Returns whether the user had time to see it.
     pub fn end_panel(&mut self) -> bool {
         let mut seen = true;
@@ -187,10 +197,11 @@ impl Props {
         self.items.retain(Prop::is_panel);
     }
 
-    /// A panel that has been lit does not get older while the user is away.
+    /// A panel that is lit does not get older while the user is away, unless it fades already.
     pub fn update(&mut self, dt: f32, scale: f32, user_is_away: bool) -> Result<()> {
         for prop in self.items.iter_mut().filter(|p| !p.held) {
-            if user_is_away && prop.is_panel() && !prop.ends && prop.age > 1.0 {
+            let stands = prop.age > 1.0 && prop.age < prop.life - FADE_OUT;
+            if user_is_away && prop.is_panel() && !prop.ends && stands {
                 continue;
             }
             prop.age += dt;
@@ -375,6 +386,14 @@ mod tests {
             assert_eq!(props.end_panel(), age > 50, "seen after {age}");
             assert!(seconds_left(&mut props, true) < 2.0, "it stays after {age}");
         }
+    }
+
+    #[test]
+    fn a_panel_does_not_stop_halfway_through_fading() {
+        let mut props = with_panel(300.0);
+        props.pull_note(None);
+        props.items[0].age = props.items[0].life - FADE_OUT / 2.0;
+        assert!(seconds_left(&mut props, true) < FADE_OUT);
     }
 
     #[test]
