@@ -30,7 +30,7 @@ impl Clingy {
     pub fn description(self) -> &'static str {
         match self {
             Self::Off => "Lives its own life. Never touches your pointer and leaves nothing on the screen.",
-            Self::Mild => "Follows your pointer, grabs it near the taskbar, and leaves feathers and the odd note.",
+            Self::Mild => "Follows your pointer, grabs it near the taskbar, and leaves feathers and notes.",
             Self::Needy => "Can't get enough of you. May run off with your pointer: shake the mouse to get it back.",
         }
     }
