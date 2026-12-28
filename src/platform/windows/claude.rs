@@ -19,6 +19,8 @@ const LOOK: Duration = Duration::from_secs(2);
 /// More than this is not a status file, or not a folder of them.
 const MOST_BYTES: u64 = 64 * 1024;
 const MOST_FILES: usize = 100;
+/// Enough for the deepest file that `Session::read` accepts. Only what is used of it takes memory.
+const STACK: usize = 1024 * 1024;
 
 /// The line about it in the settings while it is off.
 pub const PROMISE: &str = "Shows the project's folder name. Never reads your chats.";
@@ -43,7 +45,7 @@ impl Sessions {
         let (found, looks) = channel();
         let (_stop, stopped) = channel();
         // Without a thread there are no sessions, and the settings say so.
-        let _ = thread::Builder::new().stack_size(256 * 1024).spawn(move || look_until(&stopped, &found));
+        let _ = thread::Builder::new().stack_size(STACK).spawn(move || look_until(&stopped, &found));
         Self { watch: Watch::default(), shown: None, looks, last_look: None, _stop, watched: 0, unreadable: 0 }
     }
 
@@ -73,29 +75,39 @@ impl Sessions {
 }
 
 fn look_until(stopped: &Receiver<()>, found: &Sender<(Instant, Found)>) {
-    let mut place = None;
+    let mut place = Err(NoFolder::Yet);
     loop {
-        if place.is_none() {
+        if matches!(place, Err(NoFolder::Yet)) {
             place = folder(std::env::var_os("CLAUDE_CONFIG_DIR"), std::env::var_os("USERPROFILE"));
         }
-        // Without a folder there are no sessions. There may be one later.
-        let sessions = place.as_deref().map_or_else(Vec::new, read_all);
+        let sessions = place.as_deref().map_or_else(|_| Vec::new(), read_all);
         if found.send((Instant::now(), sessions)).is_err() || stopped.recv_timeout(LOOK) != Err(RecvTimeoutError::Timeout) {
             return;
         }
     }
 }
 
-/// Where Claude Code keeps its status files, if that exists on a drive of this computer.
-fn folder(chosen: Option<OsString>, user: Option<OsString>) -> Option<PathBuf> {
+#[derive(PartialEq, Debug)]
+enum NoFolder {
+    /// Claude Code makes it when it first runs.
+    Yet,
+    /// Not on a drive of this computer.
+    Here,
+}
+
+/// Where Claude Code keeps its status files.
+fn folder(chosen: Option<OsString>, user: Option<OsString>) -> std::result::Result<PathBuf, NoFolder> {
     let base = match chosen.filter(|dir| !dir.is_empty()) {
         Some(dir) => PathBuf::from(dir),
-        None => Path::new(&user?).join(".claude"),
+        None => Path::new(&user.ok_or(NoFolder::Here)?).join(".claude"),
     };
     // Looking at another computer would use the network, and could stop the bird for a while.
-    // A link may lead there too.
-    let folder = Some(base.join("sessions")).filter(|f| is_local(f))?;
-    fs::canonicalize(folder).ok().filter(|f| is_local(f))
+    // A link may lead there too; that is only looked up once.
+    if !is_local(&base) {
+        return Err(NoFolder::Here);
+    }
+    let folder = fs::canonicalize(base.join("sessions")).map_err(|_| NoFolder::Yet)?;
+    if is_local(&folder) { Ok(folder) } else { Err(NoFolder::Here) }
 }
 
 fn is_local(path: &Path) -> bool {
@@ -150,7 +162,8 @@ fn is_running(process: u32, start: Option<u64>) -> bool {
         let mut times: [FILETIME; 4] = mem::zeroed();
         let [created, exited, kernel, user] = &mut times;
         let known = GetProcessTimes(handle, created, exited, kernel, user) != 0;
-        let has_ended = WaitForSingleObject(handle, 0) == WAIT_OBJECT_0;
+        let mut code = 0;
+        let has_ended = GetExitCodeProcess(handle, &mut code) != 0 && code != STILL_ACTIVE as u32;
         CloseHandle(handle);
         let created = (times[0].dwHighDateTime as u64) << 32 | times[0].dwLowDateTime as u64;
         !has_ended && (!known || start.is_none_or(|start| start == created))
@@ -193,8 +206,10 @@ mod tests {
             assert!(!is_local(Path::new(path)), "{path}");
         }
         assert!(is_local(&std::env::temp_dir()));
-        assert_eq!(folder(Some(r"\\localhost\none".into()), None), None);
-        assert_eq!(folder(None, None), None);
+        assert_eq!(folder(Some(r"\\localhost\none".into()), None), Err(NoFolder::Here));
+        assert_eq!(folder(None, None), Err(NoFolder::Here));
+        let missing = std::env::temp_dir().join("vipet-no-such-folder");
+        assert_eq!(folder(Some(missing.into()), None), Err(NoFolder::Yet));
     }
 
     #[test]
@@ -222,5 +237,23 @@ mod tests {
         }
         fs::remove_dir_all(&base).unwrap();
         assert_eq!(read_all(&folder), []);
+    }
+
+    #[test]
+    fn a_process_that_ended_does_not_run() {
+        use std::os::windows::io::AsRawHandle;
+        let mut child = std::process::Command::new("cmd").args(["/c", "exit 3"]).spawn().unwrap();
+        child.wait().unwrap();
+        assert!(!child.as_raw_handle().is_null()); // Still open, so Windows still knows the process.
+        assert!(!is_running(child.id(), None));
+        assert!(is_running(std::process::id(), None));
+    }
+
+    #[test]
+    fn a_deep_file_fits_on_the_stack() {
+        for depth in [100, 126, 127, 5000] {
+            let deep = format!(r#"{{"status":"idle","procStart":{}1{}}}"#, r#"{"a":"#.repeat(depth), "}".repeat(depth));
+            thread::Builder::new().stack_size(STACK).spawn(move || drop(Session::read(&deep))).unwrap().join().unwrap();
+        }
     }
 }

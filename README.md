@@ -113,7 +113,7 @@ Good to know:
 
 **Can ViPet see what is in my windows?** It only checks their position, size, and whether they have a title. It never reads their contents. It also checks where your mouse pointer is, so the bird can react to it, and does not record it.
 
-**Can ViPet see what I do in Claude?** Only if you turn on **Tell me when Claude is done**, and then only the small status file that Claude Code keeps for each running session, in the folder `.claude\sessions`. ViPet uses four things from it: whether the session is working, since when, the folder it works in, and when its program started. It does not use anything else in there, never opens your conversations, keys or Claude settings, and saves and sends nothing.
+**Can ViPet see what I do in Claude?** Only if you turn on **Tell me when Claude is done**, and then only the small status files that Claude Code keeps for its sessions, in `.claude\sessions` or the folder that you chose for Claude Code. It also asks Windows whether those sessions are still running. ViPet uses four things from it: whether the session is working, since when, the folder it works in, and when its program started. It does not use anything else in there, never opens your conversations, keys or Claude settings, and saves and sends nothing.
 
 **How do I update?** Quit ViPet and replace the file with the new one. Your settings stay.
 
