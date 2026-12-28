@@ -169,7 +169,7 @@ impl Props {
     /// The same with news, unlit until the pet lets go. It stays for `life` seconds of the user being there.
     pub fn panel(&mut self, panel: Panel, title: &str, life: f32, pull: (f32, bool), area: Area) -> Result<()> {
         let Panel { unlit, lit, flash, glow } = panel;
-        let at = (note_left(pull, &unlit, glow), area.ground - (unlit.height - glow) as f32);
+        let at = (note_left(pull, &unlit, glow), panel_top(&unlit, glow, &area));
         let mut prop = Prop::new(unlit, Kind::Panel { glow }, at, life, Some(area));
         prop.lights = Some((lit, flash));
         self.add(prop, title)
@@ -185,6 +185,10 @@ impl Props {
             return;
         };
         (prop.canvas, prop.lights) = (panel.unlit, Some((panel.lit, panel.flash)));
+        // It may have another height now, and still stands on the ground.
+        if let Some(area) = &prop.area {
+            prop.y = panel_top(&prop.canvas, panel.glow, area);
+        }
         prop.shown = None;
         unsafe { SetWindowTextW(prop.hwnd, wide(title).as_ptr()) };
     }
@@ -343,6 +347,11 @@ unsafe extern "system" fn prop_proc(hwnd: HWND, message: u32, wparam: WPARAM, lp
 /// The left side of the picture of a note whose near edge is at `edge`, to the left or the right of the pet.
 fn note_left((edge, on_left): (f32, bool), canvas: &Canvas, glow: i32) -> f32 {
     if on_left { edge - (canvas.width - glow) as f32 } else { edge - glow as f32 }
+}
+
+/// The top of the picture of a panel that stands on the ground. Its glow goes below that.
+fn panel_top(canvas: &Canvas, glow: i32, area: &Area) -> f32 {
+    area.ground - (canvas.height - glow) as f32
 }
 
 /// A yellow paper note with a folded corner.

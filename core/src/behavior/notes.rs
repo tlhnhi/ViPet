@@ -13,8 +13,10 @@ const WALK_OUT_DISTANCE: f32 = 260.0;
 const PICK_UP: f32 = 0.8;
 /// News stays longer than a note. No note comes for this much more time after it, in seconds.
 const NEWS_STAYS: f64 = 60.0;
-/// How many times faster it pulls news than a note, because news goes to the middle of the screen.
+/// How many times faster it pulls news than a note, because news goes further into the screen.
 const RUSH: f32 = 3.0;
+/// How far from the middle of the screen the middle of a panel ends up, as a part of the screen's width.
+const OFF_MIDDLE: (f32, f32) = (0.06, 0.2);
 
 impl Pet {
     /// It gets a note from beyond the side of the screen, so it must not show on the next monitor.
@@ -100,8 +102,11 @@ impl Pet {
         }
         let (needed, room) = world.note_room(if self.brings_news { PANEL_WIDTH } else { NOTE_WIDTH });
         let further = if self.brings_news {
-            // The middle of the panel goes to the middle of the screen, where the user sees it.
-            ((world.area.right - world.area.left - PANEL_WIDTH * world.character.display_scale) / 2.0).max(0.0)
+            // Near the middle of the screen, where the user sees it, but on either side of it.
+            let width = world.area.right - world.area.left;
+            let side = if self.rng.unit() < 0.5 { -1.0 } else { 1.0 };
+            let middle = width * (0.5 + side * self.rng.range(OFF_MIDDLE.0, OFF_MIDDLE.1));
+            (middle - PANEL_WIDTH * world.character.display_scale / 2.0).max(0.0)
         } else {
             self.rng.range(20.0, 160.0) * world.scale()
         };

@@ -1147,6 +1147,7 @@ fn an_annoyed_phone_bird_loses_its_feather_high_enough_to_see_it_fall() {
 #[test]
 fn it_brings_news_whatever_it_is_doing_and_only_then() {
     let c = green_lovebird();
+    let mut sides = [0, 0];
     for clingy in Clingy::ALL {
         for (seed, start) in [
             Activity::Idle, Activity::Walk, Activity::Sleep, Activity::Preen, Activity::Sing, Activity::Play,
@@ -1177,10 +1178,12 @@ fn it_brings_news_whatever_it_is_doing_and_only_then() {
                 let (edge, from_left) = widest.unwrap();
                 let far_edge = if from_left { edge - PANEL_WIDTH } else { edge + PANEL_WIDTH };
                 let middle = (edge + far_edge) / 2.0;
-                assert!((middle - 500.0).abs() < 5.0, "the middle of the panel is at {middle}");
+                assert!((55.0..=205.0).contains(&(middle - 500.0).abs()), "the middle of the panel is at {middle}");
+                sides[(middle > 500.0) as usize] += 1;
             }
         }
     }
+    assert!(sides.iter().all(|n| *n > 5), "always on the same side: {sides:?}");
 }
 
 #[test]
