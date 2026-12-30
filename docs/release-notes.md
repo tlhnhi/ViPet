@@ -4,7 +4,9 @@
 
 Một chú vẹt lovebird nhỏ sống trên màn hình Windows hoặc điện thoại Android của bạn. Miễn phí, mã nguồn mở, không cần tài khoản, không dùng Internet.
 
-**Có gì mới:** phần cài đặt có giao diện mới trên cả Windows và Android, với chú chim của bạn ở trên cùng. Kích thước chim giờ được ghi là Small, Medium hoặc Big (nhỏ, vừa, lớn) thay cho phần trăm. Trên Android, ViPet không còn xin quyền "Usage access" (quyền xem bạn đang dùng ứng dụng nào). Thay vào đó, bạn kéo một thanh trượt để chọn độ cao chim đi, áp dụng cho mọi ứng dụng. Sau khi cập nhật, chim sẽ bắt đầu ở cạnh dưới màn hình, kể cả khi trước đây bạn đã cho chim đi trên thanh Dock. Xem [tất cả thay đổi](https://github.com/tlhnhi/ViPet/blob/main/CHANGELOG.md) (tiếng Anh).
+**Có gì mới:** trên Windows, chú chim có thể báo cho bạn khi Claude Code đã làm xong hoặc đang cần bạn. Hãy bật **Tell me when Claude is done** trong phần cài đặt; mặc định tùy chọn này tắt.
+
+Phần cài đặt có giao diện mới trên cả Windows và Android, với chú chim của bạn ở trên cùng. Kích thước chim giờ được ghi là Small, Medium hoặc Big (nhỏ, vừa, lớn) thay cho phần trăm. Trên Android, ViPet không còn xin quyền "Usage access" (quyền xem bạn đang dùng ứng dụng nào). Thay vào đó, bạn kéo một thanh trượt để chọn độ cao chim đi, áp dụng cho mọi ứng dụng. Sau khi cập nhật, chim sẽ bắt đầu ở cạnh dưới màn hình, kể cả khi trước đây bạn đã cho chim đi trên thanh Dock. Xem [tất cả thay đổi](https://github.com/tlhnhi/ViPet/blob/main/CHANGELOG.md) (tiếng Anh).
 
 ## Windows
 
@@ -39,7 +41,9 @@ Mỗi lần chỉ có một chú chim hoạt động, trên cả Windows và And
 
 A small lovebird that lives on your Windows desktop or Android phone. Free, open source, no account, no internet use.
 
-**New in this version:** the settings have a new look on Windows and Android, with your bird at the top. The size of the bird is now called Small, Medium or Big instead of a percentage. On Android, ViPet no longer asks for "Usage access", the permission to see which apps you use. Instead, a slider sets how high the bird walks, in every app. After the update the bird starts at the bottom of the screen, also if you had let it walk on the Dock. See [all changes](https://github.com/tlhnhi/ViPet/blob/main/CHANGELOG.md).
+**New in this version:** on Windows, the bird can tell you when Claude Code is done or needs you. Turn on **Tell me when Claude is done** in the settings; it is off by default.
+
+The settings have a new look on Windows and Android, with your bird at the top. The size of the bird is now called Small, Medium or Big instead of a percentage. On Android, ViPet no longer asks for "Usage access", the permission to see which apps you use. Instead, a slider sets how high the bird walks, in every app. After the update the bird starts at the bottom of the screen, also if you had let it walk on the Dock. See [all changes](https://github.com/tlhnhi/ViPet/blob/main/CHANGELOG.md).
 
 ## Windows
 

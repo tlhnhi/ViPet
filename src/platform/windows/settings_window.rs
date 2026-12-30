@@ -26,7 +26,7 @@ const SS_NOPREFIX: i32 = 0x80;
 
 const STYLE: u32 = WS_CAPTION | WS_SYSMENU | WS_POPUP | WS_CLIPCHILDREN;
 const WIDTH: i32 = 420;
-const HEIGHT: i32 = 570;
+const HEIGHT: i32 = 632;
 /// Height of the first row, which is left out when there is only one character.
 const CHARACTER_ROW: i32 = 40;
 const LOW_CHARACTER_ROW: i32 = 38;
@@ -43,14 +43,17 @@ const STARTUP: i32 = 107;
 const SIZE: i32 = 108;
 const SIZE_TEXT: i32 = 109;
 const VOLUME_TEXT: i32 = 110;
+const CLAUDE: i32 = 111;
+const CLAUDE_TEXT: i32 = 112;
 /// The first of three, in the order of `Clingy::ALL`.
 const CLINGY: i32 = 120;
 const CLINGY_LAST: i32 = CLINGY + 2;
 const TITLE: i32 = 210;
 const HINT: i32 = 204;
+const HINT_TEXT: &str = "Right-click your bird to pause it, mute it or quit.";
 
 /// Id, left, top, width and height of each control at 100% scaling, and its top in the low layout.
-const PLACES: [(i32, i32, i32, i32, i32, i32); 19] = [
+const PLACES: [(i32, i32, i32, i32, i32, i32); 21] = [
     (TITLE, 24, 32, 220, 36, 0),
     (HINT, 24, 70, 220, 40, 301),
     (201, 24, 152, 90, 20, 16),
@@ -69,7 +72,9 @@ const PLACES: [(i32, i32, i32, i32, i32, i32); 19] = [
     (MUTE, 20, 402, 380, 34, 211),
     (FULLSCREEN, 20, 436, 380, 34, 239),
     (STARTUP, 20, 470, 380, 34, 267),
-    (IDCANCEL, 292, 516, 104, 34, 303),
+    (CLAUDE, 20, 504, 380, 34, 211), // Beside the first one in the low layout.
+    (CLAUDE_TEXT, 24, 538, 372, 20, 0),
+    (IDCANCEL, 292, 578, 104, 34, 303),
 ];
 /// For a low screen, or large display scaling: no header, and the hint is beside the button.
 const LOW_HEIGHT: i32 = 349;
@@ -101,11 +106,13 @@ impl Rows {
         let (_, x, y, w, h, low) = *PLACES.iter().find(|p| p.0 == id).expect("every control has a place");
         let top = if self.low { low } else { y } - self.less();
         match id {
-            TITLE if self.low => (x, 0, 0, 0),
+            TITLE | CLAUDE_TEXT if self.low => (x, 0, 0, 0),
             TITLE | HINT if !self.low => (x, y, w, h),
             HINT => (x, top, 256, 38),
             CLINGY_TEXT if self.low => (24, top, 372, 38),
-            MUTE | FULLSCREEN | STARTUP if self.low => (x, top, w, LOW_SWITCH),
+            MUTE if self.low => (x, top, 140, LOW_SWITCH),
+            CLAUDE if self.low => (164, top, 236, LOW_SWITCH),
+            FULLSCREEN | STARTUP if self.low => (x, top, w, LOW_SWITCH),
             _ => (x, top, w, h),
         }
     }
@@ -346,7 +353,7 @@ impl SettingsWindow {
             // The arrow keys move between the choices of a group. The next one starts after it.
             let group = WS_GROUP as i32;
             add(TITLE, WC_STATICW, "ViPet", 0);
-            add(HINT, WC_STATICW, "Right-click your bird to pause it, mute it or quit.", 0);
+            add(HINT, WC_STATICW, HINT_TEXT, 0);
             // Each label comes right before its control, so that screen readers connect them.
             if characters.len() > 1 {
                 add(201, WC_STATICW, "Character", 0);
@@ -371,6 +378,8 @@ impl SettingsWindow {
             add(MUTE, WC_BUTTONW, "&Mute sound", check);
             add(FULLSCREEN, WC_BUTTONW, "&Hide during fullscreen games and videos", check);
             add(STARTUP, WC_BUTTONW, "&Start ViPet with Windows", check);
+            add(CLAUDE, WC_BUTTONW, "&Tell me when Claude is done", check);
+            add(CLAUDE_TEXT, WC_STATICW, "", SS_NOPREFIX);
             add(IDCANCEL, WC_BUTTONW, "Close", BS_PUSHBUTTON | tab);
 
             let (low, high) = (SMALLEST / SIZE_STEP, LARGEST / SIZE_STEP);
@@ -410,7 +419,13 @@ impl SettingsWindow {
         }
         self.send(SIZE, TBM_SETPOS, 1, (settings.size / SIZE_STEP) as isize);
         self.send(VOLUME, TBM_SETPOS, 1, settings.volume as isize);
-        for (id, on) in [(MUTE, settings.muted), (FULLSCREEN, settings.hide_in_fullscreen), (STARTUP, startup)] {
+        let switches = [
+            (MUTE, settings.muted),
+            (FULLSCREEN, settings.hide_in_fullscreen),
+            (STARTUP, startup),
+            (CLAUDE, settings.watch_claude),
+        ];
+        for (id, on) in switches {
             self.send(id, BM_SETCHECK, on as usize, 0);
         }
         self.describe(settings);
@@ -434,6 +449,20 @@ impl SettingsWindow {
         }
     }
 
+    /// Says what the bird watches, or with `None` what it would do. The low layout has room for it
+    /// only instead of the hint.
+    pub fn describe_claude(&self, watched: Option<&str>) {
+        let is_low = look().is_some_and(|look| look.rows.low);
+        let hint = watched.filter(|_| is_low).unwrap_or(HINT_TEXT);
+        for (id, text) in [(CLAUDE_TEXT, watched.unwrap_or(super::claude::PROMISE)), (HINT, hint)] {
+            let mut old = [0u16; 120];
+            let length = unsafe { GetDlgItemTextW(self.hwnd, id, old.as_mut_ptr(), old.len() as i32) } as usize;
+            if String::from_utf16_lossy(&old[..length]) != text {
+                unsafe { SetDlgItemTextW(self.hwnd, id, wide(text).as_ptr()) };
+            }
+        }
+    }
+
     /// What the controls say now: the settings, and whether to start with Windows.
     pub fn values(&self, old: &Settings) -> (Settings, bool) {
         let checked = |id| self.send(id, BM_GETCHECK, 0, 0) == BST_CHECKED as isize;
@@ -447,6 +476,7 @@ impl SettingsWindow {
             volume: self.send(VOLUME, TBM_GETPOS, 0, 0).clamp(0, 100) as u8,
             muted: checked(MUTE),
             hide_in_fullscreen: checked(FULLSCREEN),
+            watch_claude: checked(CLAUDE),
         };
         (settings, checked(STARTUP))
     }
@@ -605,7 +635,7 @@ fn paint_control(draw: &NMCUSTOMDRAW, look: &Look) -> Result<()> {
             let color = if chosen { c.on_accent } else if hot && c.line == c.ink { c.panel } else { c.ink };
             center(Clingy::ALL[(id - CLINGY) as usize].label(), &canvas, all, look.bold, color);
         }
-        MUTE | FULLSCREEN | STARTUP => {
+        MUTE | FULLSCREEN | STARTUP | CLAUDE => {
             paint::fill(&mut canvas, all, 0.0, c.panel);
             if shows_focus {
                 paint::fill(&mut canvas, all, radius, c.ink);
@@ -650,7 +680,7 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                         DestroyWindow(hwnd);
                     }
                     CHARACTER if code == CBN_SELCHANGE => notify(SETTINGS_CHANGED | SETTINGS_DONE),
-                    MUTE | FULLSCREEN | STARTUP | CLINGY..=CLINGY_LAST if code == BN_CLICKED => notify(SETTINGS_CHANGED | SETTINGS_DONE),
+                    MUTE | FULLSCREEN | STARTUP | CLAUDE | CLINGY..=CLINGY_LAST if code == BN_CLICKED => notify(SETTINGS_CHANGED | SETTINGS_DONE),
                     _ => {}
                 }
                 0
@@ -672,7 +702,7 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                 let id = GetDlgCtrlID(lparam as HWND);
                 let dc = wparam as HDC;
                 SetBkMode(dc, TRANSPARENT as i32);
-                SetTextColor(dc, if id == CLINGY_TEXT || id == HINT && look.rows.low { look.colors.soft_ink } else { look.colors.ink });
+                SetTextColor(dc, if id == CLINGY_TEXT || id == CLAUDE_TEXT || id == HINT && look.rows.low { look.colors.soft_ink } else { look.colors.ink });
                 (if (id == TITLE || id == HINT) && !look.rows.low { look.sky } else { look.panel }) as LRESULT
             }
             WM_ERASEBKGND => 1, // All of it is painted below.

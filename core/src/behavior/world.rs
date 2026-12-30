@@ -18,6 +18,8 @@ const HUG_HEIGHT: f32 = 44.0;
 const TASKBAR_HEIGHT: f32 = 60.0;
 /// At any size of the bird, so that the text stays readable.
 pub const NOTE_WIDTH: f32 = 164.0;
+/// The same for a note with news.
+pub const PANEL_WIDTH: f32 = 200.0;
 /// How far in front of the pet's centre the beak holds a note, as a part of the frame width.
 pub(super) const NOTE_HOLD: f32 = 0.22;
 
@@ -69,10 +71,10 @@ impl World<'_> {
         self.character.width as f32 * NOTE_HOLD
     }
 
-    /// How far from the side of the screen the pet's centre is once the whole note is in the screen,
-    /// and how far it can go.
-    pub(super) fn note_room(&self) -> (f32, f32) {
-        (NOTE_WIDTH * self.character.display_scale + self.note_hold(), self.walkway(None).1 - self.area.left)
+    /// How far from the side of the screen the pet's centre is once a whole note of this width is in
+    /// the screen, and how far it can go.
+    pub(super) fn note_room(&self, width: f32) -> (f32, f32) {
+        (width * self.character.display_scale + self.note_hold(), self.walkway(None).1 - self.area.left)
     }
 
     /// Where the feet go when the pet sits on the pointer, if there is room for it.

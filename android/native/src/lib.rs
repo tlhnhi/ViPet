@@ -13,6 +13,7 @@ use std::ptr;
 /// # Safety
 /// Java calls everything from its main thread, and nothing after `destroy`.
 unsafe fn bird<'a>(handle: jlong) -> &'a mut Companion {
+    // SAFETY: `create` made the pointer, and the caller promises that it still lives and that nothing else uses it.
     unsafe { &mut *(handle as *mut Companion) }
 }
 
@@ -61,6 +62,7 @@ extern "system" fn Java_io_github_tlhnhi_vipet_Bird_destroy(_: JNIEnv, _: JClass
 extern "system" fn Java_io_github_tlhnhi_vipet_Bird_setSize(
     mut env: JNIEnv, _: JClass, handle: jlong, size: jint, pictures: JIntArray,
 ) {
+    // SAFETY: Java keeps the promises of `bird`.
     let bird = unsafe { bird(handle) };
     match bird.set_size(size) {
         Ok(()) => write_picture_size(&env, bird, &pictures),
@@ -74,6 +76,7 @@ extern "system" fn Java_io_github_tlhnhi_vipet_Bird_setSize(
 extern "system" fn Java_io_github_tlhnhi_vipet_Bird_setArea(
     _: JNIEnv, _: JClass, handle: jlong, left: jfloat, top: jfloat, right: jfloat, ground: jfloat,
 ) {
+    // SAFETY: Java keeps the promises of `bird`.
     unsafe { bird(handle) }.set_area([left, top, right, ground]);
 }
 
@@ -84,6 +87,7 @@ extern "system" fn Java_io_github_tlhnhi_vipet_Bird_setArea(
 extern "system" fn Java_io_github_tlhnhi_vipet_Bird_step(
     env: JNIEnv, _: JClass, handle: jlong, seconds: jfloat, out: JFloatArray,
 ) {
+    // SAFETY: Java keeps the promises of `bird`.
     let step = unsafe { bird(handle) }.step(seconds);
     let (rate, channels) = step.sound.unwrap_or((0, 0));
     let new = if step.new_picture { 1.0 } else { 0.0 };
@@ -104,6 +108,7 @@ extern "system" fn Java_io_github_tlhnhi_vipet_Bird_draw(env: JNIEnv, _: JClass,
 /// `size` receives the width and the height of the picture of a feather.
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_github_tlhnhi_vipet_Bird_featherSize(env: JNIEnv, _: JClass, handle: jlong, size: JIntArray) {
+    // SAFETY: Java keeps the promises of `bird`.
     let (width, height) = unsafe { bird(handle) }.feather_size();
     let _ = env.set_int_array_region(&size, 0, &[width as jint, height as jint]);
 }
@@ -119,23 +124,27 @@ extern "system" fn Java_io_github_tlhnhi_vipet_Bird_drawFeather(env: JNIEnv, _: 
 
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_github_tlhnhi_vipet_Bird_dropFeather(_: JNIEnv, _: JClass, handle: jlong) {
+    // SAFETY: Java keeps the promises of `bird`.
     unsafe { bird(handle) }.drop_feather();
 }
 
 /// In percent.
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_github_tlhnhi_vipet_Bird_setVolume(_: JNIEnv, _: JClass, handle: jlong, volume: jint) {
+    // SAFETY: Java keeps the promises of `bird`.
     unsafe { bird(handle) }.set_volume(volume);
 }
 
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_github_tlhnhi_vipet_Bird_chirp(_: JNIEnv, _: JClass, handle: jlong) {
+    // SAFETY: Java keeps the promises of `bird`.
     unsafe { bird(handle) }.chirp();
 }
 
 /// The 16-bit samples of the sound that the last step asked for.
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_github_tlhnhi_vipet_Bird_sound(env: JNIEnv, _: JClass, handle: jlong) -> jbyteArray {
+    // SAFETY: Java keeps the promises of `bird`.
     let samples = unsafe { bird(handle) }.take_sound();
     env.byte_array_from_slice(&samples).map_or(ptr::null_mut(), |array| array.into_raw())
 }
@@ -145,6 +154,7 @@ extern "system" fn Java_io_github_tlhnhi_vipet_Bird_sound(env: JNIEnv, _: JClass
 extern "system" fn Java_io_github_tlhnhi_vipet_Bird_touch(
     _: JNIEnv, _: JClass, handle: jlong, action: jint, x: jfloat, y: jfloat,
 ) {
+    // SAFETY: Java keeps the promises of `bird`.
     let bird = unsafe { bird(handle) };
     match action {
         0 => bird.finger_down(x, y),
@@ -157,5 +167,6 @@ extern "system" fn Java_io_github_tlhnhi_vipet_Bird_touch(
 
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_github_tlhnhi_vipet_Bird_setPaused(_: JNIEnv, _: JClass, handle: jlong, paused: jboolean) {
+    // SAFETY: Java keeps the promises of `bird`.
     unsafe { bird(handle) }.set_paused(paused != 0);
 }
